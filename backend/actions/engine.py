@@ -66,7 +66,8 @@ class ActionEngine:
         now = float(now)
         outcomes: list[dict] = []
         if self._pending is not None:
-            outcomes.append(self._cancel_pending(now, reason))
+            cancel_reason = "disarm" if reason == "user" else reason
+            outcomes.append(self._cancel_pending(now, cancel_reason))
         self._mode = "disarmed"
         self._pending = None
         self._warming_until = None

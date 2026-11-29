@@ -279,3 +279,30 @@ def test_cancel_without_pending_does_nothing():
     engine = ActionEngine()
     assert engine.cancel(10.0) == []
     assert engine.mode == "disarmed"
+
+
+def test_user_disarm_uses_disarm_cancel_reason_and_user_status_reason():
+    engine = _pending_engine()
+    outcomes = engine.disarm(11.2)
+
+    assert outcomes == [
+        {
+            "type": "action_event",
+            "outcome": "cancelled",
+            "action": "mark",
+            "gesture": "arm_raised",
+            "reason": "disarm",
+            "timestamp": 11.2,
+        }
+    ]
+    assert engine.status()["last_reason"] == "user"
+
+
+@pytest.mark.parametrize("reason", ["timeout", "reconnect", "owner_left"])
+def test_non_user_disarm_preserves_cancellation_reason(reason):
+    engine = _pending_engine()
+
+    outcomes = engine.disarm(11.2, reason=reason)
+
+    assert outcomes[0]["reason"] == reason
+    assert engine.status()["last_reason"] == reason
