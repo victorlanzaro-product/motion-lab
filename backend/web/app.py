@@ -132,6 +132,8 @@ def create_app(
                 face_enabled=pipeline.config.face_enabled,
                 report_available=report_available,
                 guidance_config=pipeline.config.guidance,
+                actions_enabled=pipeline.config.actions_enabled,
+                actions_config=pipeline.config.actions,
             )
         )
 
@@ -146,6 +148,8 @@ def create_app(
             # This send belongs inside the cleanup region: if it fails, the
             # subscription must still be removed so it cannot keep the camera on.
             await websocket.send_json(pipeline.recording_snapshot_for(subscriber))
+            if pipeline.config.actions_enabled:
+                await websocket.send_json(pipeline.action_snapshot_for(subscriber))
             writer = asyncio.create_task(_write_frames(websocket, subscriber))
             reader = asyncio.create_task(
                 _read_client_messages(websocket, pipeline, subscriber)
@@ -240,6 +244,8 @@ async def _read_client_messages(
             pipeline.record_start(label, subscriber)
         elif command_type == "record_stop":
             pipeline.record_stop(subscriber)
+        elif command_type in {"action_arm", "action_disarm", "action_cancel"}:
+            pipeline.action_command(command_type, subscriber)
         else:
             logger.debug("ignoring unknown WebSocket message type: %r", command_type)
             continue

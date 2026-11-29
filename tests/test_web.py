@@ -277,6 +277,13 @@ def test_hello_arrives_before_any_frame(tmp_path):
     assert "arm_raised" in hello["gesture_names"]
     assert hello["model_schema"] == 1
     assert hello["guidance"] == {"version": 1, "stable_seconds": 1.0, "min_fps": 10.0}
+    assert hello["actions"] == {
+        "enabled": False,
+        "mapping": {},
+        "pending_seconds": 0.8,
+        "cooldown_seconds": 2.0,
+        "warmup_seconds": 1.0,
+    }
     assert hello["record_labels"] == list(DEFAULT_LABELS)
     assert hello["report_available"] is False
     assert record_status == {
