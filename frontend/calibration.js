@@ -34,16 +34,17 @@
     RIGHT_WRIST: "punho direito",
   });
 
-  // Raw camera-space edge → label on the mirrored preview.
-  const DISPLAY_EDGES = Object.freeze({
-    top: "superior",
-    bottom: "inferior",
-    left: "direita",
-    right: "esquerda",
+  // Raw camera-space edge → actionable direction on the mirrored preview.
+  const EDGE_INSTRUCTIONS = Object.freeze({
+    top: "Afaste-se um pouco ou abaixe a câmera.",
+    bottom: "Afaste-se da câmera para mostrar os braços inteiros.",
+    left: "Vá um pouco para a direita.",
+    right: "Vá um pouco para a esquerda.",
   });
 
   function displayEdge(raw) {
-    return DISPLAY_EDGES[raw] || null;
+    return raw === "left" ? "direita" : raw === "right" ? "esquerda" :
+      raw === "top" ? "superior" : raw === "bottom" ? "inferior" : null;
   }
 
   function listPhrase(items) {
@@ -60,17 +61,16 @@
 
   function edgePhrase(edges) {
     if (!Array.isArray(edges) || !edges.length) return "";
-    const labels = edges.map(displayEdge).filter(Boolean);
-    if (!labels.length) return "";
-    if (labels.length === 1) return `Afaste-se da borda ${labels[0]}.`;
-    return `Afaste-se das bordas ${listPhrase(labels)}.`;
+    return [...new Set(edges.map((edge) => EDGE_INSTRUCTIONS[edge]).filter(Boolean))].join(" ");
   }
 
   function partialMessage(guidance) {
     const joints = jointLabels(guidance.missing_joints);
     const edgeHint = edgePhrase(guidance.edges);
     const parts = [];
-    if (joints.length) {
+    if (joints.length >= 3) {
+      parts.push("Braços fora do quadro.");
+    } else if (joints.length) {
       const listed = listPhrase(joints);
       const verb = joints.length === 1 ? "não está visível" : "não estão visíveis";
       parts.push(`${listed.charAt(0).toUpperCase()}${listed.slice(1)} ${verb}.`);
@@ -91,7 +91,7 @@
         return "Aproxime-se da câmera.";
       case "too_close": {
         const edgeHint = edgePhrase(guidance.edges);
-        return edgeHint ? `Afaste-se da câmera. ${edgeHint}` : "Afaste-se da câmera.";
+        return edgeHint || "Afaste-se da câmera.";
       }
       case "ready":
         return guidance.stable ? "Enquadramento estável." : "Mantenha a posição.";
@@ -254,7 +254,7 @@
     GESTURE_PROMPT,
     DONE_MESSAGE,
     JOINT_LABELS,
-    DISPLAY_EDGES,
+    EDGE_INSTRUCTIONS,
     messageFor,
     messageForStep,
     displayEdge,

@@ -57,8 +57,8 @@ const COLORS = {
 
 const state = {
   config: null,
-  pending: null,
-  drawing: false,
+  viewWidth: canvas?.width || 640,
+  viewHeight: canvas?.height || 360,
   socket: null,
   retries: 0,
   streaming: false,
@@ -97,6 +97,7 @@ function connect() {
     actions.reset();
     paintActions(actions.snapshot());
     state.frozen = false;
+    frameRenderer.setPaused(false);
     paintFrozenBanner();
     // Not "ao vivo" yet: opening the webcam and loading the pose model takes a
     // few seconds on the first connection, and a green dot over a black canvas
@@ -191,11 +192,9 @@ function handle(message) {
     updateCalibration(message);
     paintActions(actions.applyFrame(message));
     if (state.frozen) {
-      updatePanel(message);
       return;
     }
-    state.pending = message;
-    render();
+    frameRenderer.submit(message);
   }
 }
 
@@ -226,24 +225,6 @@ function flashToast(text) {
 
 // --- render loop -------------------------------------------------------
 
-async function render() {
-  if (state.drawing || !state.pending || !state.config) return;
-  const message = state.pending;
-  state.pending = null;
-  state.drawing = true;
-  try {
-    const bitmap = await createImageBitmap(toBlob(message.image.base64));
-    draw(message, bitmap);
-    bitmap.close();
-    updatePanel(message);
-  } catch (error) {
-    console.error("frame descartado:", error);
-  } finally {
-    state.drawing = false;
-    if (state.pending) requestAnimationFrame(render);
-  }
-}
-
 function toBlob(base64) {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -251,23 +232,37 @@ function toBlob(base64) {
   return new Blob([bytes], { type: "image/jpeg" });
 }
 
+const frameRenderer = RenderScheduler.createRenderScheduler({
+  decode: (message) => createImageBitmap(toBlob(message.image.base64)),
+  scheduleFrame: (callback) => requestAnimationFrame(callback),
+  draw: (message, bitmap) => {
+    draw(message, bitmap);
+    updatePanel(message);
+  },
+  onError: (error) => console.error("frame descartado:", error),
+});
+
 function draw(message, bitmap) {
-  if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
+  const backing = OverlayGeometry.backingSize(bitmap.width, bitmap.height, window.devicePixelRatio || 1);
+  state.viewWidth = bitmap.width;
+  state.viewHeight = bitmap.height;
+  if (canvas.width !== backing.width || canvas.height !== backing.height) {
+    canvas.width = backing.width;
+    canvas.height = backing.height;
   }
+  ctx.setTransform(backing.scale, 0, 0, backing.scale, 0, 0);
 
   if (state.video) {
     ctx.save();
     if (state.mirror) {
-      ctx.translate(canvas.width, 0);
+      ctx.translate(state.viewWidth, 0);
       ctx.scale(-1, 1);
     }
     ctx.drawImage(bitmap, 0, 0);
     ctx.restore();
   } else {
     ctx.fillStyle = COLORS.outline;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, state.viewWidth, state.viewHeight);
   }
 
   if (state.trail) drawTrail(message.trail);
@@ -286,12 +281,15 @@ function draw(message, bitmap) {
 }
 
 function point(x, y) {
-  const mx = state.mirror ? 1 - x : x;
-  return [mx * (canvas.width - 1), y * (canvas.height - 1)];
+  return OverlayGeometry.layoutPoint({ x, y }, state.viewWidth, state.viewHeight, state.mirror) || [0, 0];
+}
+
+function inFrame(landmark) {
+  return OverlayGeometry.isInFrame(landmark);
 }
 
 function reliable(landmark) {
-  return landmark && landmark.v >= state.config.visibility_threshold;
+  return OverlayGeometry.isVisible(landmark, state.config.visibility_threshold);
 }
 
 function drawBones(landmarks) {
@@ -314,7 +312,7 @@ function drawBones(landmarks) {
 function drawJoints(landmarks) {
   for (const index of state.config.arm_landmarks) {
     const landmark = landmarks[index];
-    if (!landmark) continue;
+    if (!inFrame(landmark)) continue;
     const [x, y] = point(landmark.x, landmark.y);
     ctx.beginPath();
     ctx.arc(x, y, 6, 0, Math.PI * 2);
@@ -325,7 +323,7 @@ function drawJoints(landmarks) {
     ctx.stroke();
     if (state.labels) {
       const name = state.config.landmark_names[index] || index;
-      label(`${name} ${landmark.v.toFixed(2)}`, x + 10, y - 8, COLORS.accent);
+      label(`${name} ${landmark.v.toFixed(2)}`, x + 10, y - 8, reliable(landmark) ? COLORS.accent : COLORS.weak);
     }
   }
 }
@@ -687,6 +685,7 @@ function executeActionEffect(effect) {
   if (!effect || !view.visible || !view.owner) return;
   if (effect.action === "toggle_freeze") {
     state.frozen = !state.frozen;
+    frameRenderer.setPaused(state.frozen);
     paintFrozenBanner();
     return;
   }

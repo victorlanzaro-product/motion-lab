@@ -316,7 +316,7 @@ summary:focus-visible {
 #view {
   width: 100%;
   height: auto;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: auto;
   display: block;
   background: #020305;
 }
@@ -510,8 +510,9 @@ kbd {
 
 .panel {
   min-width: 0;
-  height: calc(100vh - 118px);
-  min-height: 560px;
+  height: auto;
+  max-height: calc(100dvh - 118px);
+  min-height: 0;
   position: sticky;
   top: 92px;
   display: flex;
@@ -561,7 +562,7 @@ kbd {
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
+  scrollbar-color: rgba(151, 170, 194, 0.55) transparent;
 }
 
 .tab-panel {
@@ -1504,6 +1505,7 @@ code {
 
   .panel {
     height: auto;
+    max-height: none;
     min-height: 0;
     position: static;
   }
