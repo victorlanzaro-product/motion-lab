@@ -135,6 +135,7 @@ def live_server(tmp_path: Path):
         guidance=replace(WebConfig().guidance, stable_seconds=1.0),
         gesture=replace(WebConfig().gesture, hold_seconds=0.08, cooldown_seconds=0.2),
         dataset_path=tmp_path / "never-written.csv",
+        experience_dir=tmp_path / "no-experience-dist",
     )
     runner = PipelineRunner(config, camera_factory=camera_factory, detector_factory=detector_factory)
     frontend_dir = Path(__file__).resolve().parents[2] / "frontend"

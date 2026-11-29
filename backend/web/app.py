@@ -146,6 +146,7 @@ def create_app(
                     record_labels=pipeline.config.record_labels,
                     ml_classes=pipeline.ml_classes(),
                     face_enabled=pipeline.config.face_enabled,
+                    hands_enabled=pipeline.config.hands_enabled,
                     report_available=report_available,
                     guidance_config=pipeline.config.guidance,
                     actions_enabled=pipeline.config.actions_enabled,

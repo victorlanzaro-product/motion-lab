@@ -72,9 +72,11 @@ from backend.features import (
 )
 from backend.features.face_features import extract_face
 from backend.features.features import FrameFeatures
+from backend.features.hand_features import HandFrameFeatures, extract as extract_hands
 from backend.features.velocity import MotionState
 from backend.features.window import WindowFeatures
 from backend.gestures import GestureConfig, GestureEngine
+from backend.gestures.hand_gestures import HandGestureConfig, HandGestureEngine
 from backend.ml.rule_label import rule_label as compute_rule_label
 from backend.ml import DEFAULT_MODEL_PATH, DEFAULT_V2_MODEL_PATH, ModelError
 from backend.ml import load_model as load_ml_model
@@ -91,6 +93,13 @@ from backend.vision import (
     Side,
     ensure_face_model,
     ensure_model,
+)
+from backend.vision.hand_detector import (
+    DEFAULT_MODEL_PATH as DEFAULT_HAND_MODEL_PATH,
+    HandConfig,
+    HandDetector,
+    HandModelError,
+    ensure_model as ensure_hand_model,
 )
 from backend.web.payload import (
     encode_preview,
@@ -184,6 +193,11 @@ class WebConfig:
         "http://localhost:8000",
         "http://[::1]:8000",
     )
+    #: Sprint 22 — finger-level gestures. Off by default because this adds a
+    #: second hand inference pass; failures degrade without affecting pose/web.
+    hands_enabled: bool = False
+    hands_model_path: Path = DEFAULT_HAND_MODEL_PATH
+    hand_gesture: HandGestureConfig = field(default_factory=HandGestureConfig)
 
     def __post_init__(self) -> None:
         if type(self.model_schema) is not int or self.model_schema not in (1, 2):
@@ -441,6 +455,12 @@ def _default_face_detector(config: WebConfig) -> FaceDetector:
     return FaceDetector(config=FaceConfig(model_path=model_path))
 
 
+def _default_hand_detector(config: WebConfig) -> HandDetector:
+    """Load the optional hand task on demand, only when hands are enabled."""
+    model_path = ensure_hand_model(config.hands_model_path)
+    return HandDetector(config=HandConfig(model_path=model_path))
+
+
 class PipelineRunner:
     """Owns the camera loop and fans its output out to subscribers.
 
@@ -455,11 +475,13 @@ class PipelineRunner:
         camera_factory: Callable[[WebConfig], CameraEngine] = _default_camera,
         detector_factory: Callable[[WebConfig], PoseDetector] = _default_detector,
         face_detector_factory: Callable[[WebConfig], FaceDetector] = _default_face_detector,
+        hand_detector_factory: Callable[[WebConfig], HandDetector] = _default_hand_detector,
     ) -> None:
         self.config = config or WebConfig()
         self.camera_factory = camera_factory
         self.detector_factory = detector_factory
         self.face_detector_factory = face_detector_factory
+        self.hand_detector_factory = hand_detector_factory
         self.recorder = Recorder(
             self.config.dataset_path,
             allowed_labels=self.config.record_labels,
@@ -476,6 +498,7 @@ class PipelineRunner:
         #: runtime error mid-session) without taking pose/web down with it —
         #: see `_stream`'s face block and `backend/web/payload.py:face_payload`.
         self.face_error: Optional[str] = None
+        self.hands_error: Optional[str] = None
         self.frames_served = 0
 
         self._subscribers: list[Subscriber] = []
@@ -1026,6 +1049,23 @@ class PipelineRunner:
         if restart:
             self._ensure_running()
 
+    def _disable_hands(self, detector: Optional[HandDetector], exc: Exception) -> str:
+        """Contain optional-hand load, inference, and teardown failures."""
+        def _describe(inner: Exception) -> str:
+            if isinstance(inner, HandModelError):
+                return str(inner)
+            return f"{type(inner).__name__}: {inner}"
+
+        error = _describe(exc)
+        self.hands_error = error
+        if detector is not None:
+            try:
+                detector.close()
+            except Exception as close_exc:  # noqa: BLE001 - optional teardown
+                error = f"{error}; close failed: {_describe(close_exc)}"
+                self.hands_error = error
+        return error
+
     def _stream(self, camera: CameraEngine, detector: PoseDetector) -> None:
         tracker = MotionTracker(self.config.motion)
         guidance_tracker = GuidanceTracker(
@@ -1078,6 +1118,20 @@ class PipelineRunner:
                 face_error = self._disable_face(face_detector, exc)
                 face_detector = None
         self.face_error = face_error
+
+        # Sprint 22 X4 — optional fingers are an independent layer. Keep model
+        # startup inside the session and reuse the same raw Frame as pose/face.
+        hands_detector: Optional[HandDetector] = None
+        hands_error: Optional[str] = None
+        hand_gestures = HandGestureEngine(self.config.hand_gesture)
+        if self.config.hands_enabled:
+            try:
+                hands_detector = self.hand_detector_factory(self.config)
+                hands_detector.open()
+            except Exception as exc:  # noqa: BLE001 - optional subsystem boundary
+                hands_error = self._disable_hands(hands_detector, exc)
+                hands_detector = None
+        self.hands_error = hands_error
 
         def timed_frames():
             """Measure the camera generator's read operation per frame."""
@@ -1183,6 +1237,32 @@ class PipelineRunner:
                         finally:
                             face_ms = (time.perf_counter() - face_started) * 1000
 
+                hands_frame = HandFrameFeatures(snapshot.frame_index, snapshot.timestamp)
+                hand_events = []
+                hands_ms = None
+                if self.config.hands_enabled:
+                    if hands_detector is None:
+                        hands_status = {"available": False, "reason": hands_error}
+                    else:
+                        hands_started = time.perf_counter()
+                        try:
+                            hands_snapshot = hands_detector.detect(frame)
+                            hands_frame = extract_hands(hands_snapshot)
+                            hand_events = hand_gestures.update(hands_frame)
+                            hands_status = {"available": True, "reason": None}
+                        except Exception as exc:  # noqa: BLE001 - optional subsystem boundary
+                            hands_error = self._disable_hands(hands_detector, exc)
+                            hands_detector = None
+                            hands_frame = HandFrameFeatures(
+                                snapshot.frame_index, snapshot.timestamp
+                            )
+                            hand_events = []
+                            hands_status = {"available": False, "reason": hands_error}
+                        finally:
+                            hands_ms = (time.perf_counter() - hands_started) * 1000
+                else:
+                    hands_status = {"available": False, "reason": "disabled"}
+
                 # The CSV writer runs here, on the pipeline thread, with the
                 # exact feature and motion objects derived from this frame.
                 self._record_and_publish_frame(features, motion)
@@ -1194,6 +1274,7 @@ class PipelineRunner:
                     "features_ms": features_ms,
                     "ml_ms": ml_ms,
                     "face_ms": face_ms,
+                    "hands_ms": hands_ms,
                     # Filled immediately after the payload is constructed.
                     "total_ms": None,
                 }
@@ -1212,6 +1293,9 @@ class PipelineRunner:
                     trails=trails,
                     guidance=guidance,
                     gestures=fired,
+                    hand_gestures=hand_events,
+                    hands=hands_frame,
+                    hands_status=hands_status,
                     ml=prediction,
                     face=face_dict,
                     rule_label=(
@@ -1244,6 +1328,11 @@ class PipelineRunner:
                     face_detector.close()
                 except Exception as exc:  # noqa: BLE001 - optional teardown
                     self._disable_face(None, exc)
+            if hands_detector is not None:
+                try:
+                    hands_detector.close()
+                except Exception as exc:  # noqa: BLE001 - optional teardown
+                    self._disable_hands(None, exc)
 
     @staticmethod
     def _predict(

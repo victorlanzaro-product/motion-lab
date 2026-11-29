@@ -89,7 +89,7 @@ def test_each_gesture_has_a_synthetic_positive(extended, pinch, expected):
     hand = make_features(extended, pinch=pinch)
     events = gesture_for(hand, expected)
     assert len(events) == 1
-    assert events[0].side == "right"
+    assert events[0].side == "left"  # MP Right maps to anatomical left on raw frames
 
 
 @pytest.mark.parametrize(

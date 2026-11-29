@@ -90,6 +90,11 @@ def main() -> int:
     )
     parser.add_argument("--face-model", type=Path, default=DEFAULT_FACE_MODEL_PATH)
     parser.add_argument(
+        "--hands",
+        action="store_true",
+        help="Sprint 22 finger-level hand tracking and gestures — off by default",
+    )
+    parser.add_argument(
         "--actions",
         action="store_true",
         help="Sprint 20 gesture actions (armed only by click) — off by default; "
@@ -124,6 +129,7 @@ def main() -> int:
         dataset_path=args.dataset,
         face_enabled=args.face,
         face_model_path=args.face_model,
+        hands_enabled=args.hands,
         actions_enabled=args.actions,
         allowed_origins=allowed_origins,
     )

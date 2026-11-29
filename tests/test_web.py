@@ -12,6 +12,7 @@ import csv
 import threading
 import time
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -45,12 +46,15 @@ from backend.vision import (  # noqa: E402
     PoseDetector,
     PoseLandmark,
 )
+from backend.vision.hand_detector import HandDetector, HandModelError  # noqa: E402
+from backend.gestures.hand_gestures import HandGestureConfig  # noqa: E402
 from backend.web import WebConfig, create_app  # noqa: E402
 from backend.web.app import _write_frames  # noqa: E402
 from backend.web.pipeline import PipelineRunner, Subscriber  # noqa: E402
 
 LEFT_WRIST_X = 0.2  # off-centre on purpose: a mirrored copy would read 0.8
 LOCAL_TEST_ORIGIN = "http://127.0.0.1:8000"
+NO_EXPERIENCE_DIST = Path(__file__).resolve().parent / ".no-experience-dist"
 
 
 class TestClient(FastAPITestClient):
@@ -134,7 +138,11 @@ class FakeLandmarker:
 
 
 def build(
-    opened: bool = True, face_detector_factory=None, landmarker_factory=None, **overrides
+    opened: bool = True,
+    face_detector_factory=None,
+    hand_detector_factory=None,
+    landmarker_factory=None,
+    **overrides,
 ) -> tuple[PipelineRunner, list[FakeCapture]]:
     """A runner wired to fakes, plus the list of capture devices it opened.
 
@@ -157,12 +165,15 @@ def build(
         "camera": CameraConfig(width=320, height=240),
         "preview_width": 160,
         "idle_seconds": 0.2,
+        "experience_dir": NO_EXPERIENCE_DIST,
     }
     config_values.update(overrides)
     config = WebConfig(**config_values)
     kwargs = dict(camera_factory=camera_factory, detector_factory=detector_factory)
     if face_detector_factory is not None:
         kwargs["face_detector_factory"] = face_detector_factory
+    if hand_detector_factory is not None:
+        kwargs["hand_detector_factory"] = hand_detector_factory
     runner = PipelineRunner(config, **kwargs)
     return runner, captures
 
@@ -791,15 +802,18 @@ def test_frame_carries_pixels_joints_and_numbers_together(tmp_path):
     assert frame["motion"]["left_direction"] in ("up", "down", "still", "unknown")
     assert set(FEATURE_NAMES) <= set(frame["features"])
     assert frame["gestures"] == []  # a single frame is never enough to hold a gesture
+    assert frame["hands"] == []
+    assert frame["hands_status"] == {"available": False, "reason": "disabled"}
     assert frame["rule_label"] == rule_label(
         frame["features"], open_threshold=runner.config.gesture.open_threshold
     )
     assert set(frame["timings"]) == {
-        "capture_ms", "pose_ms", "features_ms", "ml_ms", "face_ms", "total_ms"
+        "capture_ms", "pose_ms", "features_ms", "ml_ms", "face_ms", "hands_ms", "total_ms"
     }
     assert frame["timings"]["pose_ms"] == frame["inference_ms"]
     assert frame["timings"]["ml_ms"] is None  # no trained model in this fixture
     assert frame["timings"]["face_ms"] is None  # face is disabled in this fixture
+    assert frame["timings"]["hands_ms"] is None  # hands are disabled in this fixture
     measured = [value for value in frame["timings"].values() if value is not None]
     assert all(isinstance(value, (int, float)) for value in measured)
     assert all(value >= 0 for value in measured)
@@ -807,7 +821,7 @@ def test_frame_carries_pixels_joints_and_numbers_together(tmp_path):
     assert frame["timings"]["capture_ms"] > 0
     assert frame["timings"]["total_ms"] >= sum(
         frame["timings"][key] or 0.0
-        for key in ("capture_ms", "pose_ms", "features_ms", "ml_ms", "face_ms")
+        for key in ("capture_ms", "pose_ms", "features_ms", "ml_ms", "face_ms", "hands_ms")
     )
     assert frame["health"]["fps"] == frame["fps"]
 
@@ -1079,7 +1093,9 @@ def test_dataset_stats_route_never_500_on_corrupt_csv(tmp_path):
     dataset_path = tmp_path / "dataset.csv"
     dataset_path.write_text("session_id,label\ns0,idle\n", encoding="utf-8")
 
-    with TestClient(create_app(WebConfig(dataset_path=dataset_path))) as client:
+    with TestClient(
+        create_app(WebConfig(dataset_path=dataset_path, experience_dir=tmp_path / "no-dist"))
+    ) as client:
         response = client.get("/dataset/stats")
 
     assert response.status_code == 200
@@ -1092,7 +1108,9 @@ def test_dataset_stats_route_returns_the_shared_stats_for_its_configured_path(tm
     """The endpoint exposes the same on-disk snapshot as the CLI/report code."""
     dataset_path = tmp_path / "missing.csv"
 
-    with TestClient(create_app(WebConfig(dataset_path=dataset_path))) as client:
+    with TestClient(
+        create_app(WebConfig(dataset_path=dataset_path, experience_dir=tmp_path / "no-dist"))
+    ) as client:
         response = client.get("/dataset/stats")
 
     assert response.status_code == 200
@@ -1107,6 +1125,7 @@ def test_v2_dataset_stats_uses_v2_path_and_includes_wave_coverage(tmp_path):
         model_schema=2,
         model_path=tmp_path / "missing-v2.joblib",
         dataset_path=dataset_path,
+        experience_dir=tmp_path / "no-dist",
     )
 
     with TestClient(create_app(config)) as client:
@@ -1265,6 +1284,7 @@ def test_a_camera_that_flaps_forever_eventually_gives_up():
         retry_backoff_cap=0.002,
         flap_window_seconds=60.0,
         max_flaps_per_window=3,
+        experience_dir=NO_EXPERIENCE_DIST,
     )
     runner = PipelineRunner(
         config, camera_factory=camera_factory, detector_factory=detector_factory
@@ -1325,6 +1345,7 @@ def test_camera_recovers_after_a_transient_failure_and_resumes_streaming(tmp_pat
         retry_backoff_base=0.01,
         retry_backoff_cap=0.02,
         dataset_path=tmp_path / "recovered.csv",
+        experience_dir=tmp_path / "no-dist",
     )
     runner = PipelineRunner(
         config, camera_factory=camera_factory, detector_factory=detector_factory
@@ -1538,7 +1559,7 @@ def test_final_only_control_overflow_closes_socket_for_fresh_snapshot(overflow_m
 def test_the_page_and_its_assets_are_served():
     runner, _ = build()
     with client_for(runner) as client:
-        page = client.get("/")
+        page = client.get("/studio")
         script = client.get("/static/app.js")
         studio_controls = client.get("/static/studio-controls.js")
         favicon = client.get("/favicon.ico")
@@ -1745,3 +1766,97 @@ def test_a_face_runtime_error_degrades_without_stopping_pose_or_the_pipeline():
     assert frame1["face"]["available"] is False
     assert "boom" in frame1["face"]["reason"]
     assert runner.face_error is not None and "boom" in runner.face_error
+
+
+class FakeHandLandmarker:
+    def __init__(self, *, fail: bool = False):
+        self.fail = fail
+        self.closed = False
+
+    def detect_for_video(self, _image, _timestamp_ms: int):
+        if self.fail:
+            raise RuntimeError("hand inference boom")
+        points = [SimpleNamespace(x=0.5, y=0.5, z=0.0) for _ in range(21)]
+        points[9] = SimpleNamespace(x=0.5, y=0.6, z=0.0)
+        return SimpleNamespace(
+            hand_landmarks=[points],
+            handedness=[[SimpleNamespace(category_name="Right", score=0.93)]],
+        )
+
+    def close(self):
+        self.closed = True
+
+
+def fake_hand_detector(landmarker):
+    return HandDetector(
+        landmarker_factory=lambda _config: landmarker,
+        image_factory=lambda rgb: rgb,
+    )
+
+
+def test_hands_are_wired_with_anatomical_side_and_fake_cost_measurement():
+    landmarker = FakeHandLandmarker()
+    runner, _ = build(
+        hands_enabled=True,
+        hand_gesture=HandGestureConfig(hold_seconds=0.0, cooldown_seconds=0.0),
+        hand_detector_factory=lambda _config: fake_hand_detector(landmarker),
+    )
+    with client_for(runner) as client, client.websocket_connect("/ws") as socket:
+        hello = socket.receive_json()
+        receive_initial_record_status(socket)
+        frame = receive_frame(socket)
+    runner.stop()
+
+    assert hello["hands_enabled"] is True
+    assert len(hello["hand_connections"]) == 21
+    assert frame["hands_status"] == {"available": True, "reason": None}
+    assert len(frame["hands"]) == 1
+    hand = frame["hands"][0]
+    assert hand["side"] == "left"  # MP Right is anatomical left on raw frames
+    assert hand["score"] == pytest.approx(0.93)
+    assert set(hand["points"]) == {str(index) for index in range(21)}
+    assert hand["points"]["0"] == {"x": 0.5, "y": 0.5}
+    assert {event["name"] for event in frame["gestures"]} >= {"fist", "pinch"}
+    assert {event["side"] for event in frame["gestures"]} == {"left"}
+    assert isinstance(frame["timings"]["hands_ms"], (int, float))
+    assert frame["timings"]["hands_ms"] >= 0
+    assert landmarker.closed
+
+
+def test_hand_model_load_failure_isolated_from_pose_and_web():
+    def failing_factory(_config):
+        raise HandModelError("hand model not found")
+
+    runner, _ = build(hands_enabled=True, hand_detector_factory=failing_factory)
+    with client_for(runner) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()  # hello
+        receive_initial_record_status(socket)
+        frame = receive_frame(socket)
+    runner.stop()
+
+    assert frame["type"] == "frame" and frame["detected"] is True
+    assert frame["hands"] == []
+    assert frame["hands_status"] == {"available": False, "reason": "hand model not found"}
+    assert frame["timings"]["hands_ms"] is None
+    assert runner.hands_error == "hand model not found"
+
+
+def test_hand_runtime_failure_disables_only_hands_for_the_session():
+    landmarker = FakeHandLandmarker(fail=True)
+    runner, _ = build(
+        hands_enabled=True,
+        hand_detector_factory=lambda _config: fake_hand_detector(landmarker),
+    )
+    with client_for(runner) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()  # hello
+        receive_initial_record_status(socket)
+        frames = [receive_frame(socket), receive_frame(socket)]
+    runner.stop()
+
+    assert all(frame["type"] == "frame" and frame["detected"] for frame in frames)
+    assert all(frame["hands"] == [] for frame in frames)
+    assert all(frame["hands_status"]["available"] is False for frame in frames)
+    assert all("hand inference boom" in frame["hands_status"]["reason"] for frame in frames)
+    assert isinstance(frames[0]["timings"]["hands_ms"], (int, float))
+    assert frames[1]["timings"]["hands_ms"] is None
+    assert landmarker.closed
