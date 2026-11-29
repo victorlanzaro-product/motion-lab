@@ -1140,6 +1140,23 @@ dd {
   transition: width 140ms linear;
 }
 
+.calibration-reset {
+  margin-top: 12px;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 1px solid rgba(104, 201, 255, 0.45);
+  border-radius: 10px;
+  background: rgba(104, 201, 255, 0.1);
+  color: var(--bone);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.calibration-reset:hover {
+  background: rgba(104, 201, 255, 0.18);
+}
+
 .empty-state {
   padding: 18px;
   text-align: center;

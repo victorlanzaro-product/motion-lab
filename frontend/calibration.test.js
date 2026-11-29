@@ -6,11 +6,14 @@ const fs = require("node:fs");
 const path = require("node:path");
 const {
   messageFor,
+  messageForStep,
   displayEdge,
   streamWarning,
   holdProgress,
   createSession,
   STEP_LABELS,
+  GESTURE_PROMPT,
+  DONE_MESSAGE,
 } = require("./calibration.js");
 
 const CONTRACT_PATH = path.join(__dirname, "../docs/sprints/19-calibration.contract.json");
@@ -100,12 +103,58 @@ test("stream degraded warns without using banned words", () => {
   assertClean(warning);
 });
 
-test("no message (state, warning, or step label) contains banned words", () => {
+test("no message (state, warning, step copy, or step label) contains banned words", () => {
   for (const guidance of Object.values(contract.examples)) {
     assertClean(messageFor(guidance));
     assertClean(streamWarning(guidance));
+    for (const step of ["framing", "gesture", "done"]) {
+      assertClean(messageForStep(step, guidance));
+    }
   }
+  assertClean(GESTURE_PROMPT);
+  assertClean(DONE_MESSAGE);
   for (const label of Object.values(STEP_LABELS)) assertClean(label);
+});
+
+test("snapshot message follows the step, not only guidance.state", () => {
+  const session = createSession();
+  const hello = { stable_seconds: 1.0 };
+
+  let view = session.update({ guidance: warming, gestures: [], timestamp: 1 }, hello);
+  assert.equal(view.step, "framing");
+  assert.equal(view.message, messageFor(warming));
+  assert.equal(view.canRepeat, false);
+
+  view = session.update({ guidance: stable, gestures: [], timestamp: 2.2 }, hello);
+  assert.equal(view.step, "gesture");
+  assert.equal(view.message, GESTURE_PROMPT);
+  assert.equal(view.message, "Levante um braço acima do ombro.");
+
+  view = session.update({ guidance: partial, gestures: [], timestamp: 2.5 }, hello);
+  assert.equal(view.step, "gesture");
+  assert.equal(view.message, messageFor(partial), "framing problem wins while still in gesture");
+
+  view = session.update({ guidance: stable, gestures: [], timestamp: 2.8 }, hello);
+  assert.equal(view.message, GESTURE_PROMPT);
+
+  view = session.update(
+    { guidance: stable, gestures: [{ name: "arm_raised", side: "left" }], timestamp: 3.0 },
+    hello,
+  );
+  assert.equal(view.step, "done");
+  assert.equal(view.message, DONE_MESSAGE);
+  assert.equal(view.canRepeat, true);
+});
+
+test("arm_raised on the frame that first becomes stable stays at gesture", () => {
+  const session = createSession();
+  const view = session.update({
+    guidance: stable,
+    gestures: [{ name: "arm_raised", side: "left" }],
+    timestamp: 1.2,
+  });
+  assert.equal(view.step, "gesture");
+  assert.equal(view.message, GESTURE_PROMPT);
 });
 
 test("step machine: framing → gesture on stable, then done on arm_raised", () => {
@@ -171,11 +220,12 @@ test("degraded stream does not change the step", () => {
   const view = session.update({ guidance: degraded, gestures: [], timestamp: 1.5 });
   assert.equal(view.step, "gesture");
   assert.ok(view.streamWarning.length > 0);
-  assert.equal(view.message, messageFor(degraded));
+  assert.equal(view.message, GESTURE_PROMPT);
 });
 
 test("reset restarts at framing", () => {
   const session = createSession();
+  session.update({ guidance: stable, gestures: [], timestamp: 2 });
   session.update({
     guidance: stable,
     gestures: [{ name: "arm_raised" }],
@@ -184,6 +234,19 @@ test("reset restarts at framing", () => {
   session.reset();
   const view = session.update({ guidance: warming, gestures: [], timestamp: 4 });
   assert.equal(view.step, "framing");
+  assert.equal(view.message, messageFor(warming));
+  assert.equal(view.canRepeat, false);
+});
+
+test("hold bar in index.html uses a 0..1 progressbar scale", () => {
+  const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.match(html, /id="calibration-hold-bar"/);
+  assert.match(html, /id="calibration-reset"/);
+  const barChunk = html.slice(html.indexOf("calibration-hold-bar") - 80, html.indexOf("calibration-hold-fill"));
+  assert.match(barChunk, /role="progressbar"/);
+  assert.match(barChunk, /aria-valuemin="0"/);
+  assert.match(barChunk, /aria-valuemax="1"/);
+  assert.match(barChunk, /aria-valuenow="0"/);
 });
 
 test("missing guidance hides the view without advancing steps", () => {
