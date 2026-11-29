@@ -1,0 +1,399 @@
+[
+  {
+    "name": "happy_arm_raised_mark",
+    "description": "Arm, wait out warmup, raise an arm once with good guidance: exactly one mark after pending_seconds.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"from": 1.2, "to": 2.5, "fps": 30}
+    ],
+    "expected_committed": [{"action": "mark", "t": 2.0}],
+    "expected_outcomes": [{"outcome": "committed", "action": "mark", "gesture": "arm_raised", "reason": null, "t": 2.0}],
+    "expected_final_mode": "cooldown"
+  },
+  {
+    "name": "happy_arms_crossed_toggle_freeze",
+    "description": "Happy path for arms_crossed -> toggle_freeze.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arms_crossed"]},
+      {"from": 1.2, "to": 2.5, "fps": 30}
+    ],
+    "expected_committed": [{"action": "toggle_freeze", "t": 2.0}],
+    "expected_final_mode": "cooldown"
+  },
+  {
+    "name": "happy_arms_open_toggle_panel",
+    "description": "Happy path for arms_open -> toggle_panel.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arms_open"]},
+      {"from": 1.2, "to": 2.5, "fps": 30}
+    ],
+    "expected_committed": [{"action": "toggle_panel", "t": 2.0}],
+    "expected_final_mode": "cooldown"
+  },
+  {
+    "name": "gesture_while_disarmed",
+    "description": "Never armed: a mapped gesture with perfect guidance is ignored as disarmed. Gestures never arm.",
+    "steps": [
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"from": 1.2, "to": 2.5, "fps": 30}
+    ],
+    "expected_committed": [],
+    "expected_outcomes": [{"outcome": "ignored", "action": "mark", "reason": "disarmed", "t": 1.2}],
+    "expected_final_mode": "disarmed"
+  },
+  {
+    "name": "gesture_while_warming",
+    "description": "Gesture during the warmup second after arming is ignored as warming; nothing is queued for later.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 0.5, "fps": 30},
+      {"t": 0.6, "gestures": ["arm_raised"]},
+      {"from": 0.6, "to": 2.0, "fps": 30}
+    ],
+    "expected_committed": [],
+    "expected_outcomes": [{"outcome": "ignored", "reason": "warming", "t": 0.6}],
+    "expected_final_mode": "armed"
+  },
+  {
+    "name": "second_gesture_during_pending",
+    "description": "A different mapped gesture while one is pending is ignored as pending; only the first commits.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"from": 1.2, "to": 1.45, "fps": 30},
+      {"t": 1.5, "gestures": ["arms_crossed"]},
+      {"from": 1.5, "to": 2.5, "fps": 30}
+    ],
+    "expected_committed": [{"action": "mark", "t": 2.0}],
+    "expected_outcomes": [{"outcome": "ignored", "action": "toggle_freeze", "reason": "pending", "t": 1.5}]
+  },
+  {
+    "name": "two_gestures_same_frame",
+    "description": "Two mapped gestures in one frame: the first (in received order) becomes pending, the second is ignored as pending.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arms_open", "arm_raised"]},
+      {"from": 1.2, "to": 2.5, "fps": 30}
+    ],
+    "expected_committed": [{"action": "toggle_panel", "t": 2.0}],
+    "expected_outcomes": [{"outcome": "ignored", "gesture": "arm_raised", "reason": "pending", "t": 1.2}]
+  },
+  {
+    "name": "gesture_during_cooldown",
+    "description": "After a commit, a gesture inside cooldown is ignored; once cooldown ends a new gesture commits normally.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"from": 1.2, "to": 2.95, "fps": 30},
+      {"t": 3.0, "gestures": ["arms_open"]},
+      {"from": 3.0, "to": 4.15, "fps": 30},
+      {"t": 4.2, "gestures": ["arms_crossed"]},
+      {"from": 4.2, "to": 5.5, "fps": 30}
+    ],
+    "expected_committed": [{"action": "mark", "t": 2.0}, {"action": "toggle_freeze", "t": 5.0}],
+    "expected_outcomes": [{"outcome": "ignored", "action": "toggle_panel", "reason": "cooldown", "t": 3.0}],
+    "expected_final_mode": "cooldown"
+  },
+  {
+    "name": "wave_unmapped",
+    "description": "wave is not in the default mapping: ignored as unmapped, never pending.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["wave"]},
+      {"from": 1.2, "to": 2.5, "fps": 30}
+    ],
+    "expected_committed": [],
+    "expected_outcomes": [{"outcome": "ignored", "action": null, "gesture": "wave", "reason": "unmapped", "t": 1.2}],
+    "expected_final_mode": "armed"
+  },
+  {
+    "name": "custom_mapping_override",
+    "description": "Config override mapping {wave: mark}: arm_raised becomes unmapped and wave commits mark.",
+    "config": {"mapping": {"wave": "mark"}},
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"from": 1.2, "to": 1.45, "fps": 30},
+      {"t": 1.5, "gestures": ["wave"]},
+      {"from": 1.5, "to": 2.5, "fps": 30}
+    ],
+    "expected_committed": [{"action": "mark", "t": 2.3}],
+    "expected_outcomes": [{"outcome": "ignored", "gesture": "arm_raised", "reason": "unmapped", "t": 1.2}]
+  },
+  {
+    "name": "not_ready_at_gesture_time",
+    "description": "Mapped gestures while guidance is partial / too_far are ignored as not_ready, even though guidance recovers right after.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arm_raised"], "guidance_state": "partial"},
+      {"from": 1.2, "to": 1.45, "fps": 30},
+      {"t": 1.5, "gestures": ["arms_open"], "guidance_state": "too_far"},
+      {"from": 1.5, "to": 2.5, "fps": 30}
+    ],
+    "expected_committed": [],
+    "expected_outcomes": [
+      {"outcome": "ignored", "action": "mark", "reason": "not_ready", "t": 1.2},
+      {"outcome": "ignored", "action": "toggle_panel", "reason": "not_ready", "t": 1.5}
+    ],
+    "expected_final_mode": "armed"
+  },
+  {
+    "name": "guidance_leaves_ready_during_pending",
+    "description": "Person walks out (no_body) for a single frame mid-pending: pending is cancelled as not_ready, nothing commits.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"from": 1.2, "to": 1.45, "fps": 30},
+      {"t": 1.5, "guidance_state": "no_body"},
+      {"from": 1.5, "to": 2.5, "fps": 30}
+    ],
+    "expected_committed": [],
+    "expected_outcomes": [{"outcome": "cancelled", "action": "mark", "reason": "not_ready", "t": 1.5}],
+    "expected_final_mode": "armed"
+  },
+  {
+    "name": "degraded_stream_at_gesture",
+    "description": "Mapped gesture on a degraded stream (low fps) is ignored as degraded.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arms_crossed"], "stream": "degraded"},
+      {"from": 1.2, "to": 2.5, "fps": 30}
+    ],
+    "expected_committed": [],
+    "expected_outcomes": [{"outcome": "ignored", "action": "toggle_freeze", "reason": "degraded", "t": 1.2}],
+    "expected_final_mode": "armed"
+  },
+  {
+    "name": "degraded_stream_during_pending",
+    "description": "Stream turns degraded for one frame mid-pending: cancelled as degraded, nothing commits.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arms_crossed"]},
+      {"from": 1.2, "to": 1.45, "fps": 30},
+      {"t": 1.5, "stream": "degraded"},
+      {"from": 1.5, "to": 2.5, "fps": 30}
+    ],
+    "expected_committed": [],
+    "expected_outcomes": [{"outcome": "cancelled", "action": "toggle_freeze", "reason": "degraded", "t": 1.5}],
+    "expected_final_mode": "armed"
+  },
+  {
+    "name": "gap_during_pending",
+    "description": "Frame gap of ~0.37 s (> max_gap) mid-pending: cancelled as gap and back to warming; a gesture right after is ignored as warming.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"from": 1.2, "to": 1.45, "fps": 30},
+      {"t": 1.8},
+      {"from": 1.8, "to": 1.95, "fps": 30},
+      {"t": 2.0, "gestures": ["arm_raised"]},
+      {"from": 2.0, "to": 3.0, "fps": 30}
+    ],
+    "expected_committed": [],
+    "expected_outcomes": [
+      {"outcome": "cancelled", "action": "mark", "reason": "gap", "t": 1.8},
+      {"outcome": "ignored", "action": "mark", "reason": "warming", "t": 2.0}
+    ],
+    "expected_final_mode": "armed"
+  },
+  {
+    "name": "gap_while_armed",
+    "description": "0.5 s frame gap while armed drops back to warming (gesture ignored); after a fresh warmup a gesture commits.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.5},
+      {"from": 1.5, "to": 1.65, "fps": 30},
+      {"t": 1.7, "gestures": ["arm_raised"]},
+      {"from": 1.7, "to": 2.75, "fps": 30},
+      {"t": 2.8, "gestures": ["arms_open"]},
+      {"from": 2.8, "to": 4.0, "fps": 30}
+    ],
+    "expected_committed": [{"action": "toggle_panel", "t": 3.6}],
+    "expected_outcomes": [{"outcome": "ignored", "action": "mark", "reason": "warming", "t": 1.7}]
+  },
+  {
+    "name": "armed_timeout_idle",
+    "description": "armed_timeout_seconds=3: nobody gestures, engine disarms itself; a later gesture is ignored as disarmed.",
+    "config": {"armed_timeout_seconds": 3.0},
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 3.5, "fps": 30},
+      {"t": 3.6, "gestures": ["arm_raised"]},
+      {"from": 3.6, "to": 4.5, "fps": 30}
+    ],
+    "expected_committed": [],
+    "expected_outcomes": [{"outcome": "ignored", "reason": "disarmed", "t": 3.6}],
+    "expected_final_mode": "disarmed"
+  },
+  {
+    "name": "armed_timeout_during_pending",
+    "description": "armed_timeout_seconds=2: expiry hits at 2.0 while a mark is pending (commit_at 2.3): cancelled as timeout and disarmed.",
+    "config": {"armed_timeout_seconds": 2.0},
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.45, "fps": 30},
+      {"t": 1.5, "gestures": ["arm_raised"]},
+      {"from": 1.5, "to": 2.5, "fps": 30}
+    ],
+    "expected_committed": [],
+    "expected_outcomes": [{"outcome": "cancelled", "action": "mark", "reason": "timeout", "t": 2.0}],
+    "expected_final_mode": "disarmed"
+  },
+  {
+    "name": "rearm_renews_timeout",
+    "description": "armed_timeout_seconds=3: pressing Arm again at 2.5 (already armed) only renews expires_at, so a gesture at 3.5 still commits.",
+    "config": {"armed_timeout_seconds": 3.0},
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 2.5, "fps": 30},
+      {"t": 2.5, "command": "arm"},
+      {"from": 2.5, "to": 3.45, "fps": 30},
+      {"t": 3.5, "gestures": ["arm_raised"]},
+      {"from": 3.5, "to": 4.5, "fps": 30}
+    ],
+    "expected_committed": [{"action": "mark", "t": 4.3}],
+    "expected_final_mode": "cooldown"
+  },
+  {
+    "name": "user_cancel_then_retry",
+    "description": "User presses Cancel/Esc mid-pending: cancelled as user, back to armed (no warmup), and a later gesture commits.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"from": 1.2, "to": 1.45, "fps": 30},
+      {"t": 1.5, "command": "cancel"},
+      {"from": 1.5, "to": 2.45, "fps": 30},
+      {"t": 2.5, "gestures": ["arms_open"]},
+      {"from": 2.5, "to": 3.5, "fps": 30}
+    ],
+    "expected_committed": [{"action": "toggle_panel", "t": 3.3}],
+    "expected_outcomes": [{"outcome": "cancelled", "action": "mark", "reason": "user", "t": 1.5}]
+  },
+  {
+    "name": "disarm_during_pending",
+    "description": "User disarms mid-pending: cancelled as user (disarm reason defaults to user), engine disarmed; a later gesture is ignored as disarmed.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"from": 1.2, "to": 1.45, "fps": 30},
+      {"t": 1.5, "command": "disarm"},
+      {"from": 1.5, "to": 1.95, "fps": 30},
+      {"t": 2.0, "gestures": ["arm_raised"]},
+      {"from": 2.0, "to": 3.0, "fps": 30}
+    ],
+    "expected_committed": [],
+    "expected_outcomes": [
+      {"outcome": "cancelled", "action": "mark", "reason": "user", "t": 1.5},
+      {"outcome": "ignored", "reason": "disarmed", "t": 2.0}
+    ],
+    "expected_final_mode": "disarmed"
+  },
+  {
+    "name": "camera_reconnect_during_pending",
+    "description": "Web layer disarms with reason reconnect while a toggle_freeze is pending: cancelled as reconnect, nothing commits.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arms_crossed"]},
+      {"from": 1.2, "to": 1.45, "fps": 30},
+      {"t": 1.5, "command": "disarm", "reason": "reconnect"},
+      {"from": 1.5, "to": 2.5, "fps": 30}
+    ],
+    "expected_committed": [],
+    "expected_outcomes": [{"outcome": "cancelled", "action": "toggle_freeze", "reason": "reconnect", "t": 1.5}],
+    "expected_final_mode": "disarmed"
+  },
+  {
+    "name": "bounce_arm_raised",
+    "description": "Detector bounces: arm_raised re-emitted on every frame for 2.3 s (shorter than pending + cooldown). Exactly one mark.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"from": 1.2, "to": 3.5, "fps": 30, "gestures": ["arm_raised"]},
+      {"from": 3.5, "to": 4.5, "fps": 30}
+    ],
+    "expected_committed": [{"action": "mark", "t": 2.0}],
+    "expected_outcomes": [
+      {"outcome": "ignored", "gesture": "arm_raised", "reason": "pending", "t": 1.5},
+      {"outcome": "ignored", "gesture": "arm_raised", "reason": "cooldown", "t": 2.0},
+      {"outcome": "ignored", "gesture": "arm_raised", "reason": "cooldown", "t": 3.5}
+    ],
+    "expected_final_mode": "armed"
+  },
+  {
+    "name": "sustained_repeat_past_cooldown",
+    "description": "Documented limit: if the detector re-emitted arm_raised every frame for 3.8 s, cooldown alone allows a second mark at 4.8. Safety here relies on GestureEngine emitting edge events only.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"from": 1.2, "to": 5.0, "fps": 30, "gestures": ["arm_raised"]}
+    ],
+    "expected_committed": [{"action": "mark", "t": 2.0}, {"action": "mark", "t": 4.8}]
+  },
+  {
+    "name": "guidance_none",
+    "description": "guidance_state=null counts as not ready: a gesture is ignored as not_ready, and a pending is cancelled as not_ready.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["arm_raised"], "guidance_state": null},
+      {"from": 1.2, "to": 1.45, "fps": 30},
+      {"t": 1.5, "gestures": ["arm_raised"]},
+      {"from": 1.5, "to": 1.75, "fps": 30},
+      {"t": 1.8, "guidance_state": null},
+      {"from": 1.8, "to": 3.0, "fps": 30, "guidance_state": null}
+    ],
+    "expected_committed": [],
+    "expected_outcomes": [
+      {"outcome": "ignored", "action": "mark", "reason": "not_ready", "t": 1.2},
+      {"outcome": "cancelled", "action": "mark", "reason": "not_ready", "t": 1.8}
+    ],
+    "expected_final_mode": "armed"
+  },
+  {
+    "name": "jitter_just_under_max_gap",
+    "description": "Whole session at a 0.29 s frame step (just under max_gap=0.30): no gap cancellation; warmup, pending and commit still happen (commit on first frame >= commit_at 2.25).",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.2, "dt": 0.29},
+      {"t": 1.45, "gestures": ["arm_raised"]},
+      {"from": 1.45, "to": 2.5, "dt": 0.29}
+    ],
+    "expected_committed": [{"action": "mark", "t": 2.32}],
+    "expected_final_mode": "cooldown"
+  },
+  {
+    "name": "jitter_mixed_cadence",
+    "description": "Irregular frame steps cycling 0.02 / 0.29 / 0.11 s (all under max_gap) through warmup and pending: one clean commit, no gap.",
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.3, "dt": [0.02, 0.29, 0.11]},
+      {"t": 1.4, "gestures": ["arms_crossed"]},
+      {"from": 1.4, "to": 2.6, "dt": [0.02, 0.29, 0.11]}
+    ],
+    "expected_committed": [{"action": "toggle_freeze", "t": 2.24}],
+    "expected_final_mode": "cooldown"
+  }
+]
