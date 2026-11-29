@@ -8,9 +8,8 @@ Three rules shape what travels:
   * **Coordinates stay raw.** Normalized, unmirrored, exactly as the estimator
     produced them. Mirroring is a display concern (Sprint 01): the browser flips
     at draw time, so the payload keeps left/right meaning what they mean.
-  * **The preview is downscaled, the inference is not.** Pose runs on the full
-    sensor frame; only the JPEG the browser displays is shrunk. Picture size and
-    detection quality stay independent knobs.
+  * **The preview and pose input are separate.** Pose runs on the full sensor
+    frame. The JPEG preview has its own size and quality controls.
 
 The topology (`ARM_CHAINS`) is sent to the client instead of being hardcoded in
 JavaScript: the bone table is domain knowledge and belongs in one place.
@@ -68,7 +67,9 @@ def _round(value: Any, digits: int = VALUE_DIGITS) -> Any:
     return round(float(value), digits)
 
 
-def encode_preview(image: np.ndarray, width: int = 640, quality: int = 70) -> dict[str, Any]:
+def encode_preview(
+    image: np.ndarray, width: int = 640, quality: int = 70, *, optimize: Optional[bool] = None
+) -> dict[str, Any]:
     """BGR frame -> base64 JPEG, downscaled to `width`.
 
     Never upscales: a 320-wide camera stays 320 wide instead of being blown up
@@ -79,7 +80,10 @@ def encode_preview(image: np.ndarray, width: int = 640, quality: int = 70) -> di
         height = max(1, int(round(source_h * width / source_w)))
         image = cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)
 
-    ok, buffer = cv2.imencode(".jpg", image, [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)])
+    params = [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)]
+    if optimize is not None and hasattr(cv2, "IMWRITE_JPEG_OPTIMIZE"):
+        params.extend([int(cv2.IMWRITE_JPEG_OPTIMIZE), int(bool(optimize))])
+    ok, buffer = cv2.imencode(".jpg", image, params)
     if not ok:
         raise PreviewError("OpenCV could not encode the frame as JPEG.")
 
