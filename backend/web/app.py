@@ -131,6 +131,7 @@ def create_app(
                 ml_classes=pipeline.ml_classes(),
                 face_enabled=pipeline.config.face_enabled,
                 report_available=report_available,
+                guidance_config=pipeline.config.guidance,
             )
         )
 
