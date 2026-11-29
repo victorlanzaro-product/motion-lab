@@ -7,9 +7,9 @@
     "toggle_panel"
   ],
   "default_mapping": {
-    "arm_raised": "mark",
-    "arms_crossed": "toggle_freeze",
-    "arms_open": "toggle_panel"
+    "clap": "mark",
+    "wave": "toggle_freeze",
+    "swipe_right": "toggle_panel"
   },
   "modes": [
     "disarmed",
@@ -80,9 +80,9 @@
     "hello_actions_enabled": {
       "enabled": true,
       "mapping": {
-        "arm_raised": "mark",
-        "arms_crossed": "toggle_freeze",
-        "arms_open": "toggle_panel"
+        "clap": "mark",
+        "wave": "toggle_freeze",
+        "swipe_right": "toggle_panel"
       },
       "pending_seconds": 0.8,
       "cooldown_seconds": 2.0,
@@ -131,7 +131,7 @@
       "owner": true,
       "pending": {
         "action": "mark",
-        "gesture": "arm_raised",
+        "gesture": "clap",
         "commit_at": 12.8
       },
       "warming_until": null,
@@ -168,7 +168,7 @@
       "type": "action_event",
       "outcome": "committed",
       "action": "mark",
-      "gesture": "arm_raised",
+      "gesture": "clap",
       "reason": null,
       "timestamp": 12.8
     },
@@ -176,7 +176,7 @@
       "type": "action_event",
       "outcome": "cancelled",
       "action": "mark",
-      "gesture": "arm_raised",
+      "gesture": "clap",
       "reason": "user",
       "timestamp": 12.3
     },
@@ -195,5 +195,14 @@
     "no_frame",
     "not_owner",
     "nothing_pending"
-  ]
+  ],
+  "mapping_revision": {
+    "date": "2026-11-29",
+    "reason": "Catálogo de gestos S22 (X6): gestos de postura (arm_raised, arms_crossed, arms_open) disparam em movimentos naturais (coçar a cabeça, espreguiçar, braços cruzados esperando). Mapeamento passa a usar só gestos dinâmicos que passaram em todos os controles negativos.",
+    "previous": {
+      "arm_raised": "mark",
+      "arms_crossed": "toggle_freeze",
+      "arms_open": "toggle_panel"
+    }
+  }
 }
