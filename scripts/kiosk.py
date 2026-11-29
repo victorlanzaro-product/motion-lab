@@ -39,8 +39,12 @@ def log_event(logger: logging.Logger, event: str, **fields: object) -> None:
     logger.info(json.dumps({"time": dt.datetime.now(dt.timezone.utc).isoformat(), "event": event, **fields}, separators=(",", ":")))
 
 
-def _read_exact(sock: socket.socket, count: int) -> bytes:
+def _read_exact(sock: socket.socket, count: int, buffered: bytearray | None = None) -> bytes:
     data = bytearray()
+    if buffered:
+        available = min(count, len(buffered))
+        data.extend(buffered[:available])
+        del buffered[:available]
     while len(data) < count:
         part = sock.recv(count - len(data))
         if not part:
@@ -61,27 +65,32 @@ def websocket_hello(port: int, timeout: float = 2.0) -> bool:
         )
         sock.sendall(request.encode("ascii"))
         response = bytearray()
-        while b"\r\n\r\n" not in response:
+        header_end = -1
+        while header_end < 0:
             chunk = sock.recv(4096)
             if not chunk:
                 return False
             response.extend(chunk)
             if len(response) > 16384:
                 return False
-        if b" 101 " not in bytes(response).split(b"\r\n", 1)[0]:
+            header_start = response.find(b"\r\n\r\n")
+            if header_start >= 0:
+                header_end = header_start + 4
+        if b" 101 " not in bytes(response[:header_end]).split(b"\r\n", 1)[0]:
             return False
-        _first, second = _read_exact(sock, 2)
-        opcode = second & 0x0F
+        buffered = bytearray(response[header_end:])
+        _first, second = _read_exact(sock, 2, buffered)
+        opcode = _first & 0x0F
         size = second & 0x7F
         if size == 126:
-            size = int.from_bytes(_read_exact(sock, 2), "big")
+            size = int.from_bytes(_read_exact(sock, 2, buffered), "big")
         elif size == 127:
-            size = int.from_bytes(_read_exact(sock, 8), "big")
+            size = int.from_bytes(_read_exact(sock, 8, buffered), "big")
         if second & 0x80:
-            mask = _read_exact(sock, 4)
+            mask = _read_exact(sock, 4, buffered)
         else:
             mask = b""
-        payload = _read_exact(sock, size)
+        payload = _read_exact(sock, size, buffered)
         if mask:
             payload = bytes(value ^ mask[index % 4] for index, value in enumerate(payload))
         if opcode != 1:
