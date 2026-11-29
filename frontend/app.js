@@ -76,6 +76,7 @@ const state = {
   coverageView: null,
   coverageFetchWarning: null,
   recordLabels: [],
+  frozen: false,
 };
 
 const el = (id) => document.getElementById(id);
@@ -93,6 +94,10 @@ function connect() {
     state.retries = 0;
     confidenceTimeline.clear();
     calibration.reset();
+    actions.reset();
+    paintActions(actions.snapshot());
+    state.frozen = false;
+    paintFrozenBanner();
     // Not "ao vivo" yet: opening the webcam and loading the pose model takes a
     // few seconds on the first connection, and a green dot over a black canvas
     // reads as a broken app.
@@ -132,6 +137,17 @@ function handle(message) {
     applyRecordLabelsFromHello(message);
     renderRecorder();
     applyCalibrationHello(message);
+    applyActionsHello(message);
+    return;
+  }
+  if (message.type === "action_status") {
+    paintActions(actions.applyStatus(message));
+    return;
+  }
+  if (message.type === "action_event") {
+    const effect = actions.applyEvent(message);
+    executeActionEffect(effect);
+    paintActions(actions.snapshot());
     return;
   }
   if (message.type === "record_status") {
@@ -173,6 +189,11 @@ function handle(message) {
     recordFaceHistory(message);
     recordConfidenceTimeline(message);
     updateCalibration(message);
+    paintActions(actions.applyFrame(message));
+    if (state.frozen) {
+      updatePanel(message);
+      return;
+    }
     state.pending = message;
     render();
   }
@@ -560,6 +581,117 @@ if (calibrationReset) {
     paintCalibration(calibration.snapshot());
   });
 }
+
+// Sprint 20 — local gesture actions. The browser only paints the status the
+// server sent and runs committed allowlisted effects. No pose math here.
+const actions = Actions.createActionsView();
+const actionsPaint = {
+  visible: null,
+  modeLabel: null,
+  statusLine: null,
+  error: null,
+  errorHidden: null,
+  armedBanner: null,
+  canArm: null,
+  canDisarm: null,
+  canCancel: null,
+  markers: null,
+  frozen: null,
+};
+
+function applyActionsHello(hello) {
+  paintActions(actions.applyHello(hello));
+}
+
+function paintFrozenBanner() {
+  if (actionsPaint.frozen === state.frozen) return;
+  toggle("frozen-banner", state.frozen);
+  actionsPaint.frozen = state.frozen;
+}
+
+function paintActions(view) {
+  if (!view || !view.visible) {
+    if (actionsPaint.visible !== false) {
+      toggle("actions-panel", false);
+      toggle("armed-banner", false);
+      actionsPaint.visible = false;
+      actionsPaint.armedBanner = "";
+    }
+    return;
+  }
+  if (actionsPaint.visible !== true) {
+    toggle("actions-panel", true);
+    actionsPaint.visible = true;
+  }
+  if (actionsPaint.modeLabel !== view.modeLabel) {
+    el("actions-mode").textContent = view.modeLabel;
+    actionsPaint.modeLabel = view.modeLabel;
+  }
+  if (actionsPaint.statusLine !== view.statusLine) {
+    el("actions-status").textContent = view.statusLine;
+    actionsPaint.statusLine = view.statusLine;
+  }
+  const errorHidden = !view.error;
+  if (actionsPaint.error !== view.error) {
+    el("actions-error").textContent = view.error;
+    actionsPaint.error = view.error;
+  }
+  if (actionsPaint.errorHidden !== errorHidden) {
+    el("actions-error").classList.toggle("hidden", errorHidden);
+    actionsPaint.errorHidden = errorHidden;
+  }
+  if (actionsPaint.armedBanner !== view.armedBanner) {
+    toggle("armed-banner", Boolean(view.armedBanner));
+    actionsPaint.armedBanner = view.armedBanner;
+  }
+  if (actionsPaint.canArm !== view.canArm) {
+    el("action-arm").disabled = !view.canArm;
+    actionsPaint.canArm = view.canArm;
+  }
+  if (actionsPaint.canDisarm !== view.canDisarm) {
+    el("action-disarm").disabled = !view.canDisarm;
+    actionsPaint.canDisarm = view.canDisarm;
+  }
+  if (actionsPaint.canCancel !== view.canCancel) {
+    toggle("action-cancel", view.canCancel);
+    el("action-cancel").disabled = !view.canCancel;
+    actionsPaint.canCancel = view.canCancel;
+  }
+  const markersKey = view.markers.join("\n");
+  if (actionsPaint.markers !== markersKey) {
+    const list = el("actions-markers");
+    list.replaceChildren();
+    for (const text of view.markers) {
+      const item = document.createElement("li");
+      item.textContent = text;
+      list.appendChild(item);
+    }
+    actionsPaint.markers = markersKey;
+  }
+}
+
+function sendActionCommand(type) {
+  if (!state.socket || state.socket.readyState !== WebSocket.OPEN) return;
+  state.socket.send(JSON.stringify({ type }));
+}
+
+function executeActionEffect(effect) {
+  if (!effect) return;
+  if (effect.action === "toggle_freeze") {
+    state.frozen = !state.frozen;
+    paintFrozenBanner();
+    return;
+  }
+  if (effect.action === "toggle_panel") {
+    calibrationOpen = !calibrationOpen;
+    syncCalibrationToggle();
+  }
+}
+
+el("action-arm").addEventListener("click", () => sendActionCommand("action_arm"));
+el("action-disarm").addEventListener("click", () => sendActionCommand("action_disarm"));
+el("action-cancel").addEventListener("click", () => sendActionCommand("action_cancel"));
+paintFrozenBanner();
 
 function updateHealthPanel(message) {
   const view = HealthPanel.snapshot(message);
@@ -1499,6 +1631,12 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   if (event.key === "Escape") {
+    const actionIntent = Actions.keyIntent("Escape", actions.snapshot());
+    if (actionIntent) {
+      event.preventDefault();
+      sendActionCommand(actionIntent);
+      return;
+    }
     const view = recorder.snapshot();
     if (!view.cancelCountdownEnabled) return;
     event.preventDefault();

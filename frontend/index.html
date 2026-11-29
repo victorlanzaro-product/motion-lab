@@ -72,6 +72,12 @@
             <span class="recording-detail" id="recording-banner-detail"></span>
           </div>
 
+          <div class="armed-banner hidden" id="armed-banner" role="status">
+            <span class="armed-dot" aria-hidden="true"></span>
+            <span class="armed-title">AÇÕES ARMADAS</span>
+          </div>
+          <p class="frozen-banner hidden" id="frozen-banner">Imagem congelada</p>
+
           <div class="preset-dock" role="group" aria-label="Presets de visualização">
             <span class="preset-label">Visual</span>
             <button type="button" class="preset-button" data-preset="clean">Limpo</button>
@@ -176,6 +182,28 @@
                   id="calibration-reset"
                 >Refazer calibração</button>
               </div>
+            </section>
+
+            <section class="live-section actions-panel hidden" id="actions-panel" aria-label="Ações por gesto">
+              <div class="section-heading compact">
+                <div>
+                  <p class="eyebrow">Gestos</p>
+                  <h2>Ações</h2>
+                </div>
+                <span class="badge" id="actions-mode">Desarmada</span>
+              </div>
+              <p class="actions-status" id="actions-status" aria-live="polite"></p>
+              <p class="actions-error hidden" id="actions-error" role="alert"></p>
+              <div class="actions-buttons" role="group" aria-label="Controles de ações">
+                <button type="button" id="action-arm">Armar</button>
+                <button type="button" id="action-disarm">Desarmar</button>
+                <button type="button" class="hidden" id="action-cancel">Cancelar</button>
+              </div>
+              <p class="actions-esc-hint" id="actions-esc-hint">
+                <kbd>Esc</kbd> cancela o pendente ou desarma
+              </p>
+              <h3 class="actions-markers-title">Marcadores</h3>
+              <ul class="feed" id="actions-markers" aria-label="Marcadores"></ul>
             </section>
 
             <section id="face-panel" aria-label="Sinais faciais observáveis">
@@ -532,6 +560,7 @@
     <script src="/static/recorder.js"></script>
     <script src="/static/dataset-coverage.js"></script>
     <script src="/static/calibration.js"></script>
+    <script src="/static/actions.js"></script>
     <script src="/static/app.js"></script>
   </body>
 </html>
