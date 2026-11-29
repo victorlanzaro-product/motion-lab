@@ -28,6 +28,7 @@ from backend.features.face_features import FaceSignals
 from backend.features.face_motion import FaceMotionState
 from backend.features.features import FEATURE_NAMES, FrameFeatures
 from backend.features.velocity import MotionState, Trail
+from backend.web.guidance import GuidanceConfig
 from backend.dataset.writer import DEFAULT_LABELS, V2_LABELS
 from backend.gestures.engine import GestureEvent
 from backend.vision.face_landmarks import (
@@ -262,6 +263,7 @@ def frame_message(
     preview: dict[str, Any],
     fps: float,
     trails: dict[str, Trail],
+    guidance: dict[str, Any],
     gestures: Optional[list[GestureEvent]] = None,
     ml: Optional[tuple[str, dict[str, float]]] = None,
     face: Optional[dict[str, Any]] = None,
@@ -294,6 +296,7 @@ def frame_message(
             "dropped_rate": 0.0,
         },
         "detected": snapshot.detected,
+        "guidance": guidance,
         "confidence": _round(snapshot.confidence(), 3),
         "image": preview,
         "landmarks": landmarks_payload(snapshot),
@@ -326,6 +329,7 @@ def hello_message(
     ml_classes: Optional[list[str]] = None,
     face_enabled: bool = False,
     report_available: bool = False,
+    guidance_config: GuidanceConfig | None = None,
 ) -> dict[str, Any]:
     """First message on every connection: everything the client needs to draw.
 
@@ -337,6 +341,7 @@ def hello_message(
     labels = record_labels
     if labels is None:
         labels = V2_LABELS if model_schema == 2 else DEFAULT_LABELS
+    guidance = guidance_config or GuidanceConfig()
 
     return {
         "type": "hello",
@@ -354,6 +359,11 @@ def hello_message(
         # will never arrive non-null.
         "ml_classes": list(ml_classes) if ml_classes else [],
         "visibility_threshold": visibility_threshold,
+        "guidance": {
+            "version": 1,
+            "stable_seconds": guidance.stable_seconds,
+            "min_fps": guidance.min_fps,
+        },
         "still_threshold": still_threshold,
         "preview": {"width": preview_width, "quality": jpeg_quality},
         # Static config, known before the first frame -- lets the client show

@@ -276,6 +276,7 @@ def test_hello_arrives_before_any_frame(tmp_path):
     assert hello["arm_landmarks"] == [int(lm) for lm in ARM_LANDMARKS]
     assert "arm_raised" in hello["gesture_names"]
     assert hello["model_schema"] == 1
+    assert hello["guidance"] == {"version": 1, "stable_seconds": 1.0, "min_fps": 10.0}
     assert hello["record_labels"] == list(DEFAULT_LABELS)
     assert hello["report_available"] is False
     assert record_status == {
@@ -807,6 +808,10 @@ def test_only_arm_landmarks_travel():
     runner.stop()
 
     assert set(frame["landmarks"]) == {str(int(lm)) for lm in ARM_LANDMARKS}
+    assert set(frame["guidance"]) == {
+        "version", "state", "missing_joints", "edges", "shoulder_width",
+        "ready_seconds", "stable", "stream",
+    }
 
 
 def test_coordinates_reach_the_browser_unmirrored():

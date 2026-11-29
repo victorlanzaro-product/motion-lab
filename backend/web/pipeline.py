@@ -101,6 +101,7 @@ from backend.web.payload import (
     status_message,
 )
 from backend.web.origin import normalize_origin
+from backend.web.guidance import GuidanceConfig, GuidanceTracker
 from backend.web.recorder import Recorder
 
 #: Wire names for the two arms, in the order the payload uses them.
@@ -119,6 +120,7 @@ class WebConfig:
     pose: PoseConfig = field(default_factory=PoseConfig)
     motion: MotionConfig = field(default_factory=MotionConfig)
     gesture: GestureConfig = field(default_factory=GestureConfig)
+    guidance: GuidanceConfig = field(default_factory=GuidanceConfig)
     #: Path to a trained Sprint 08 model. Optional on purpose: the whole
     #: pipeline (pose, motion, rule-based gestures) works with no model at
     #: all — Live ML is a signal riding on top, never a dependency.
@@ -886,6 +888,10 @@ class PipelineRunner:
 
     def _stream(self, camera: CameraEngine, detector: PoseDetector) -> None:
         tracker = MotionTracker(self.config.motion)
+        guidance_tracker = GuidanceTracker(
+            self.config.guidance,
+            visibility_threshold=self.config.visibility_threshold,
+        )
         gestures = GestureEngine(self.config.gesture)
         trails = {name: Trail(self.config.motion.trail_length) for name in SIDES}
         idle_since: Optional[float] = None
@@ -961,6 +967,7 @@ class PipelineRunner:
                         # it were.
                         idle_since = time.monotonic()
                         tracker.reset()
+                        guidance_tracker.reset()
                         gestures.reset()
                         face_tracker.reset()
                         if window_tracker is not None:
@@ -1061,6 +1068,7 @@ class PipelineRunner:
                     ),
                     fps=camera.fps,
                     trails=trails,
+                    guidance=guidance_tracker.update(snapshot, features, camera.fps),
                     gestures=fired,
                     ml=prediction,
                     face=face_dict,
