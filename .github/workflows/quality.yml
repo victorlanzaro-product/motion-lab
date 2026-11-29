@@ -30,6 +30,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Set up uv
         uses: astral-sh/setup-uv@v6
         with:
@@ -40,17 +45,47 @@ jobs:
           uv sync --locked --all-extras --group dev --group e2e
           uv run playwright install --with-deps chromium
 
+      - name: Build and test the Experience
+        working-directory: experience
+        run: npm ci && npm run build && npm test
+
       - name: Run browser end-to-end tests
-        run: uv run pytest -m e2e --basetemp artifacts/e2e/tmp
+        run: uv run pytest -m e2e --basetemp artifacts/e2e/tmp --junitxml artifacts/e2e/results.xml
 
       - name: Upload browser screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: live-studio-e2e-screenshots-${{ github.event.pull_request.head.sha || github.sha }}
-          path: artifacts/e2e/tmp/
+          name: experience-e2e-${{ github.event.pull_request.head.sha || github.sha }}
+          path: artifacts/e2e/
           if-no-files-found: warn
           retention-days: 14
+
+  experience-quality:
+    name: Experience build, tests, and dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Check out the exact tested commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: experience/package-lock.json
+
+      - name: Build, test, and audit the Experience dependencies
+        working-directory: experience
+        run: |
+          npm ci
+          npm run build
+          npm test
+          npm audit --offline --audit-level=high
 
   quality:
     name: quality
