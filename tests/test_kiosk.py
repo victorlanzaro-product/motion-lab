@@ -7,6 +7,8 @@ import subprocess
 import threading
 from pathlib import Path
 
+import pytest
+
 from scripts import kiosk
 
 
@@ -137,3 +139,47 @@ def test_plist_template_renders_as_valid_launch_agent():
 def test_deployment_scripts_are_executable():
     for path in (Path("deploy/macos/install.sh"), Path("deploy/macos/uninstall.sh")):
         assert path.stat().st_mode & 0o111
+
+
+class FakeSocket:
+    def __init__(self, chunks: list[bytes]):
+        self.chunks = list(chunks)
+        self.buffer = bytearray()
+        self.sent = b""
+        self.timeout = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def settimeout(self, value):
+        self.timeout = value
+
+    def sendall(self, value):
+        self.sent += value
+
+    def recv(self, count):
+        while not self.buffer and self.chunks:
+            self.buffer.extend(self.chunks.pop(0))
+        result = bytes(self.buffer[:count])
+        del self.buffer[:count]
+        return result
+
+
+@pytest.mark.parametrize("split_every_byte", [False, True])
+def test_websocket_hello_preserves_upgrade_bytes_already_received(monkeypatch, split_every_byte):
+    frame = b'\x81\x10{"type":"hello"}'
+    upgrade = (
+        b"HTTP/1.1 101 Switching Protocols\r\n"
+        b"Upgrade: websocket\r\nConnection: Upgrade\r\n\r\n"
+    )
+    response = upgrade + frame
+    chunks = [bytes([value]) for value in response] if split_every_byte else [response]
+    fake_socket = FakeSocket(chunks)
+    monkeypatch.setattr(kiosk.socket, "create_connection", lambda *_args, **_kwargs: fake_socket)
+
+    assert kiosk.websocket_hello(8123)
+    assert b"GET /ws HTTP/1.1" in fake_socket.sent
+    assert b"Origin: http://127.0.0.1:8123" in fake_socket.sent
