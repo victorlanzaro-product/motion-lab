@@ -65,6 +65,11 @@ def create_app(
     async def index() -> FileResponse:
         return FileResponse(frontend_dir / "index.html")
 
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon() -> Response:
+        """Browsers request this automatically; the app has no custom icon."""
+        return Response(status_code=204)
+
     @app.get("/health")
     async def health() -> dict:
         """Enough to tell "server up, camera off" from "camera failed"."""
@@ -120,22 +125,29 @@ def create_app(
             return
         await websocket.accept()
         report_available = await asyncio.to_thread(pipeline.report_available)
-        await websocket.send_json(
-            hello_message(
-                visibility_threshold=pipeline.config.visibility_threshold,
-                still_threshold=pipeline.config.motion.still_threshold,
-                preview_width=pipeline.config.preview_width,
-                jpeg_quality=pipeline.config.jpeg_quality,
-                model_schema=pipeline.config.model_schema,
-                record_labels=pipeline.config.record_labels,
-                ml_classes=pipeline.ml_classes(),
-                face_enabled=pipeline.config.face_enabled,
-                report_available=report_available,
-                guidance_config=pipeline.config.guidance,
-                actions_enabled=pipeline.config.actions_enabled,
-                actions_config=pipeline.config.actions,
+        try:
+            await websocket.send_json(
+                hello_message(
+                    visibility_threshold=pipeline.config.visibility_threshold,
+                    still_threshold=pipeline.config.motion.still_threshold,
+                    preview_width=pipeline.config.preview_width,
+                    jpeg_quality=pipeline.config.jpeg_quality,
+                    model_schema=pipeline.config.model_schema,
+                    record_labels=pipeline.config.record_labels,
+                    ml_classes=pipeline.ml_classes(),
+                    face_enabled=pipeline.config.face_enabled,
+                    report_available=report_available,
+                    guidance_config=pipeline.config.guidance,
+                    actions_enabled=pipeline.config.actions_enabled,
+                    actions_config=pipeline.config.actions,
+                )
             )
-        )
+        except (WebSocketDisconnect, OSError):
+            # Uvicorn raises ClientDisconnected (an OSError) if the peer closes
+            # while an ASGI send is in flight. There is no subscription yet to
+            # clean up, and treating this like a request cancellation avoids
+            # reporting an expected socket race as an ASGI application error.
+            return
 
         # Subscribing after the hello guarantees the client holds the landmark
         # table and the bone topology before the first frame that needs them.
@@ -169,7 +181,7 @@ def create_app(
                 await asyncio.gather(*pending, return_exceptions=True)
             for task in done:
                 task.result()  # surface a real bug instead of swallowing it
-        except (WebSocketDisconnect, asyncio.CancelledError):
+        except (WebSocketDisconnect, OSError, asyncio.CancelledError):
             # `CancelledError` here is the ASGI server tearing this same
             # coroutine down from outside (shutdown, or the test client's own
             # teardown) while we are still waiting on `pending` above -- the
@@ -196,17 +208,23 @@ def create_app(
 
 async def _write_frames(websocket: WebSocket, subscriber: Subscriber) -> None:
     """Forward messages until the pipeline reports a fatal error."""
-    while True:
-        message = await subscriber.get()
-        if message.get("type") == "subscriber_overloaded":
-            await websocket.close(
-                code=1013,
-                reason="Control queue overloaded; reconnect for a fresh state snapshot.",
-            )
-            return
-        await websocket.send_json(message)
-        if message.get("type") == "error" and message.get("fatal"):
-            return
+    try:
+        while True:
+            message = await subscriber.get()
+            if message.get("type") == "subscriber_overloaded":
+                await websocket.close(
+                    code=1013,
+                    reason="Control queue overloaded; reconnect for a fresh state snapshot.",
+                )
+                return
+            await websocket.send_json(message)
+            if message.get("type") == "error" and message.get("fatal"):
+                return
+    except (WebSocketDisconnect, OSError):
+        # A disconnect can race the reader task: sending the next queued frame
+        # may fail before receive() observes the peer's close. The stream
+        # handler owns unsubscribe/recorder/action cleanup in its finally.
+        return
 
 
 async def _read_client_messages(
