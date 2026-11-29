@@ -91,6 +91,19 @@ def _to_points(landmarks) -> dict[int, Point]:
     }
 
 
+def resize_frame(frame: Frame, width: int) -> Frame:
+    """Resize inference input while retaining capture index and timestamp.
+
+    The aspect ratio stays unchanged, so normalized coordinates still refer
+    to the original raw frame. A width of zero disables resizing.
+    """
+    if width <= 0 or frame.width <= width:
+        return frame
+    height = max(1, int(round(frame.height * width / frame.width)))
+    image = cv2.resize(frame.image, (width, height), interpolation=cv2.INTER_AREA)
+    return Frame(image=image, index=frame.index, timestamp=frame.timestamp)
+
+
 @dataclass
 class PoseDetector:
     """Frame in, `PoseSnapshot` out. Never returns MediaPipe objects.

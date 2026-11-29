@@ -252,7 +252,7 @@ def stub_preview_encoding(monkeypatch) -> None:
     """Keep recorder WebSocket tests focused on recording, not OpenCV codecs."""
     monkeypatch.setattr(
         "backend.web.pipeline.encode_preview",
-        lambda _image, width=640, quality=70: {
+        lambda _image, width=640, quality=70, **_kwargs: {
             "base64": "ZmFrZQ==",
             "width": width,
             "height": 240,
@@ -1030,6 +1030,30 @@ def test_preview_is_downscaled_but_inference_is_not():
     assert frame["image"]["width"] == 160
     assert frame["image"]["height"] == 120
     assert frame["detected"] is True
+
+
+def test_pose_input_can_be_downscaled_without_changing_frame_identity():
+    seen = []
+
+    class InspectLandmarker(FakeLandmarker):
+        def detect_for_video(self, image, timestamp_ms):
+            seen.append((image.width, image.height, timestamp_ms))
+            return super().detect_for_video(image, timestamp_ms)
+
+    runner, _ = build(
+        pose_input_width=160,
+        landmarker_factory=lambda _cfg: InspectLandmarker(),
+    )
+    with client_for(runner) as client, client.websocket_connect("/ws") as socket:
+        socket.receive_json()
+        receive_initial_record_status(socket)
+        frame = receive_frame(socket)
+    runner.stop()
+
+    assert seen
+    assert seen[0][:2] == (160, 120)
+    assert frame["image"]["width"] == 160  # preview remains its own setting
+    assert frame["landmarks"][str(int(PoseLandmark.LEFT_WRIST))]["x"] == LEFT_WRIST_X
 
 
 # --- camera lifecycle --------------------------------------------------
