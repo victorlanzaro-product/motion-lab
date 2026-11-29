@@ -61,30 +61,28 @@ test("mirrors raw left/right edges for on-screen copy", () => {
     missing_joints: [],
     edges: ["left"],
   });
-  assert.match(leftEdge, /direita/);
-  assert.equal(/borda esquerda/.test(leftEdge), false);
+  assert.equal(leftEdge, "Vá um pouco para a direita.");
 
   const partialText = messageFor(partial);
   assert.match(partialText, /cotovelo esquerdo/i);
   assert.match(partialText, /punho esquerdo/i);
   // Payload edge is raw "right" → screen left.
-  assert.match(partialText, /esquerda/);
-  assert.equal(/borda direita/.test(partialText), false);
+  assert.match(partialText, /Vá um pouco para a esquerda\./);
 });
 
-test("too_close mirrors contract edges and extra left/right cases", () => {
+test("edge copy gives concrete mirrored camera instructions", () => {
   const close = messageFor(tooClose);
-  assert.match(close, /Afaste-se da câmera/);
-  assert.match(close, /superior/);
+  assert.equal(close, "Afaste-se um pouco ou abaixe a câmera.");
   assert.equal(tooClose.edges[0], "top");
 
   const fromLeft = messageFor({ ...tooClose, edges: ["left"] });
-  assert.match(fromLeft, /borda direita/);
-  assert.equal(/borda esquerda/.test(fromLeft), false);
+  assert.equal(fromLeft, "Vá um pouco para a direita.");
 
   const fromRight = messageFor({ ...tooClose, edges: ["right"] });
-  assert.match(fromRight, /borda esquerda/);
-  assert.equal(/borda direita/.test(fromRight), false);
+  assert.equal(fromRight, "Vá um pouco para a esquerda.");
+
+  const bottom = messageFor({ ...partial, missing_joints: [], edges: ["bottom"] });
+  assert.equal(bottom, "Afaste-se da câmera para mostrar os braços inteiros.");
 });
 
 test("LEFT_* joint names stay anatomical esquerdo, not mirrored", () => {
@@ -95,15 +93,25 @@ test("LEFT_* joint names stay anatomical esquerdo, not mirrored", () => {
   });
   assert.match(text, /punho esquerdo/i);
   assert.equal(/punho direito/i.test(text), false);
-  assert.match(text, /borda direita/);
+  assert.match(text, /Vá um pouco para a direita\./);
+});
+
+test("three or more missing joints use a short summary and preserve edge advice", () => {
+  const text = messageFor({
+    ...partial,
+    missing_joints: ["LEFT_ELBOW", "LEFT_WRIST", "RIGHT_ELBOW", "RIGHT_WRIST"],
+    edges: ["bottom"],
+  });
+  assert.equal(text, "Braços fora do quadro. Afaste-se da câmera para mostrar os braços inteiros.");
+  assert.equal(/cotovelo|punho/i.test(text), false);
+  assertClean(text);
 });
 
 test("too_far and too_close never invent posture or health claims", () => {
   const far = messageFor(tooFar);
   const close = messageFor(tooClose);
   assert.match(far, /Aproxime-se/);
-  assert.match(close, /Afaste-se da câmera/);
-  assert.match(close, /superior/);
+  assert.match(close, /abaixe a câmera/);
   for (const text of [far, close]) {
     assert.equal(/postura|saúde|confiança/i.test(text), false);
     assertClean(text);
