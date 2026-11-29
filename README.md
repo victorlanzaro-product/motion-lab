@@ -191,6 +191,13 @@ Spec: `docs/sprints/20-acoes.md`. Contrato: `docs/sprints/20-actions.contract.js
    (`sustained_repeat_past_cooldown` no catálogo). O `GestureEngine` emite
    borda, desde o Sprint 06.
 7. **Esc**: uma contagem regressiva de gravação tem prioridade sobre as ações.
+   O aviso "AÇÕES ARMADAS" aparece em todas as abas. O efeito só roda na aba
+   dona, numa checagem em duas camadas (servidor e navegador).
+9. **Armar exige câmera ao vivo e um frame da sessão atual** (senão vem
+   `no_frame`). Uma lacuna de frames reinicia o aquecimento, inclusive durante
+   o próprio aquecimento. A câmera em `recovering` ou `failed` desarma. Isso
+   fecha um caminho, achado na revisão, em que um arme com timestamp velho
+   pulava o warm-up.
 8. **Avaliação offline**: `uv run python scripts/simulate_actions.py` roda os 27
    cenários de `tests/fixtures/actions/scenarios.json` e falha se houver
    disparo inesperado ou disparo esperado que não aconteceu.
