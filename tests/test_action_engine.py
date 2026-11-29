@@ -41,7 +41,7 @@ def _pending_engine() -> ActionEngine:
     _advance(engine, 10.0, 11.0)
     engine.update(
         timestamp=11.0,
-        gestures=("arm_raised",),
+        gestures=("clap",),
         guidance_state="ready",
         stream="ok",
     )
@@ -67,10 +67,14 @@ def test_config_rejects_unknown_action_and_copies_mapping():
     with pytest.raises(ValueError):
         ActionConfig(mapping={"wave": "launch_rocket"})
 
-    supplied = {"arm_raised": "mark"}
+    assert ActionConfig(mapping={"wave": "toggle_freeze"}).mapping == {
+        "wave": "toggle_freeze"
+    }
+
+    supplied = {"clap": "mark"}
     config = ActionConfig(mapping=supplied)
-    supplied["arm_raised"] = "toggle_panel"
-    assert config.mapping["arm_raised"] == "mark"
+    supplied["clap"] = "toggle_panel"
+    assert config.mapping["clap"] == "mark"
 
 
 def test_status_warming_matches_contract_example():
@@ -87,7 +91,7 @@ def test_status_pending_matches_contract_example():
     _advance(engine, 10.0, 12.0)
     engine.update(
         timestamp=12.0,
-        gestures=("arm_raised",),
+        gestures=("clap",),
         guidance_state="ready",
         stream="ok",
     )
@@ -102,7 +106,7 @@ def test_status_cooldown_and_commit_event_match_contract_example():
     _advance(engine, 10.0, 12.0)
     engine.update(
         timestamp=12.0,
-        gestures=("arm_raised",),
+        gestures=("clap",),
         guidance_state="ready",
         stream="ok",
     )
@@ -126,7 +130,7 @@ def test_ignored_unmapped_matches_contract_example():
     engine = ActionEngine()
     outcomes = engine.update(
         timestamp=12.0,
-        gestures=("wave",),
+        gestures=("arm_raised",),
         guidance_state="ready",
         stream="ok",
     )
@@ -162,7 +166,7 @@ def test_pending_cancel_reason_paths(cancel, reason):
         _advance(engine, 10.0, 11.0)
         engine.update(
             timestamp=11.0,
-            gestures=("arm_raised",),
+            gestures=("clap",),
             guidance_state="ready",
             stream="ok",
         )
@@ -177,7 +181,7 @@ def test_pending_cancel_reason_paths(cancel, reason):
             "type": "action_event",
             "outcome": "cancelled",
             "action": "mark",
-            "gesture": "arm_raised",
+            "gesture": "clap",
             "reason": reason,
             "timestamp": round(11.5 if reason == "timeout" else 11.31 if reason == "gap" else 11.2, 3),
         }
@@ -193,13 +197,13 @@ def test_pending_cancel_reason_paths(cancel, reason):
 @pytest.mark.parametrize(
     ("mode_setup", "guidance", "stream", "gesture", "reason"),
     [
-        ("disarmed", "ready", "ok", "arm_raised", "disarmed"),
-        ("warming", "ready", "ok", "arm_raised", "warming"),
-        ("pending", "ready", "ok", "arms_crossed", "pending"),
-        ("cooldown", "ready", "ok", "arm_raised", "cooldown"),
-        ("armed", "ready", "ok", "wave", "unmapped"),
-        ("armed", None, "ok", "arm_raised", "not_ready"),
-        ("armed", "ready", "degraded", "arm_raised", "degraded"),
+        ("disarmed", "ready", "ok", "clap", "disarmed"),
+        ("warming", "ready", "ok", "clap", "warming"),
+        ("pending", "ready", "ok", "wave", "pending"),
+        ("cooldown", "ready", "ok", "clap", "cooldown"),
+        ("armed", "ready", "ok", "arm_raised", "unmapped"),
+        ("armed", None, "ok", "clap", "not_ready"),
+        ("armed", "ready", "degraded", "clap", "degraded"),
     ],
 )
 def test_ignored_reason_paths(mode_setup, guidance, stream, gesture, reason):
@@ -211,7 +215,7 @@ def test_ignored_reason_paths(mode_setup, guidance, stream, gesture, reason):
         if mode_setup in {"pending", "cooldown"}:
             engine.update(
                 timestamp=11.0,
-                gestures=("arm_raised",),
+                gestures=("clap",),
                 guidance_state="ready",
                 stream="ok",
             )
@@ -239,7 +243,7 @@ def test_second_mapped_gesture_in_same_frame_is_ignored_pending():
     _advance(engine, 10.0, 11.0)
     outcomes = engine.update(
         timestamp=11.0,
-        gestures=("arm_raised", "arms_crossed"),
+        gestures=("clap", "wave"),
         guidance_state="ready",
         stream="ok",
     )
@@ -248,7 +252,7 @@ def test_second_mapped_gesture_in_same_frame_is_ignored_pending():
             "type": "action_event",
             "outcome": "ignored",
             "action": "toggle_freeze",
-            "gesture": "arms_crossed",
+            "gesture": "wave",
             "reason": "pending",
             "timestamp": 11.0,
         }
@@ -259,11 +263,36 @@ def test_gestures_never_arm_engine():
     engine = ActionEngine()
     engine.update(
         timestamp=10.0,
-        gestures=("arm_raised",),
+        gestures=("clap",),
         guidance_state="ready",
         stream="ok",
     )
     assert engine.mode == "disarmed"
+    assert engine.status()["pending"] is None
+
+
+@pytest.mark.parametrize("gesture", ["arm_raised", "arms_crossed", "arms_open"])
+def test_old_posture_gestures_are_unmapped_while_armed(gesture):
+    engine = ActionEngine()
+    engine.arm(10.0)
+    _advance(engine, 10.0, 11.0)
+
+    outcomes = engine.update(
+        timestamp=11.1,
+        gestures=(gesture,),
+        guidance_state="ready",
+        stream="ok",
+    )
+
+    assert outcomes == [{
+        "type": "action_event",
+        "outcome": "ignored",
+        "action": None,
+        "gesture": gesture,
+        "reason": "unmapped",
+        "timestamp": 11.1,
+    }]
+    assert engine.mode == "armed"
     assert engine.status()["pending"] is None
 
 
@@ -290,7 +319,7 @@ def test_user_disarm_uses_disarm_cancel_reason_and_user_status_reason():
             "type": "action_event",
             "outcome": "cancelled",
             "action": "mark",
-            "gesture": "arm_raised",
+            "gesture": "clap",
             "reason": "disarm",
             "timestamp": 11.2,
         }
@@ -305,7 +334,7 @@ def test_gap_during_warming_restarts_warmup_before_gesture():
     engine.update(timestamp=15.0, gestures=(), guidance_state="ready", stream="ok")
     outcomes = engine.update(
         timestamp=15.03,
-        gestures=("arm_raised",),
+        gestures=("clap",),
         guidance_state="ready",
         stream="ok",
     )

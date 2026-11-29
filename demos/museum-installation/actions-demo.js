@@ -119,10 +119,12 @@ export function mountActionsDemo(document) {
     });
   }
   const gestures = {
+    'actions-clap': 'clap',
+    'actions-wave': 'wave',
+    'actions-swipe-right': 'swipe_right',
     'actions-arm-raised': 'arm_raised',
     'actions-arms-crossed': 'arms_crossed',
     'actions-arms-open': 'arms_open',
-    'actions-wave': 'wave',
   };
   for (const [id, gesture] of Object.entries(gestures)) {
     byId(id).addEventListener('click', () => {

@@ -54,14 +54,14 @@ def test_scenario_outcomes_use_contract_vocabulary(scenario: dict) -> None:
 def test_catalog_covers_required_situations() -> None:
     names = {s["name"] for s in CATALOG}
     required = {
-        "happy_arm_raised_mark",
-        "happy_arms_crossed_toggle_freeze",
-        "happy_arms_open_toggle_panel",
+        "happy_clap_mark",
+        "happy_wave_toggle_freeze",
+        "happy_swipe_right_toggle_panel",
         "gesture_while_disarmed",
         "gesture_while_warming",
         "second_gesture_during_pending",
         "gesture_during_cooldown",
-        "wave_unmapped",
+        "ignored_natural_postures_unmapped",
         "not_ready_at_gesture_time",
         "guidance_leaves_ready_during_pending",
         "degraded_stream_at_gesture",
@@ -72,7 +72,7 @@ def test_catalog_covers_required_situations() -> None:
         "armed_timeout_during_pending",
         "user_cancel_then_retry",
         "disarm_during_pending",
-        "bounce_arm_raised",
+        "bounce_clap",
         "guidance_none",
         "jitter_just_under_max_gap",
     }
@@ -89,7 +89,7 @@ def test_catalog_covers_required_situations() -> None:
 
 
 def test_bounce_produces_exactly_one_commit() -> None:
-    scenario = next(s for s in CATALOG if s["name"] == "bounce_arm_raised")
+    scenario = next(s for s in CATALOG if s["name"] == "bounce_clap")
     result = run_scenario(scenario)
     assert [o["outcome"] for o in result.outcomes].count("committed") == 1
     # The detector really did fire many times: all but the first were ignored.
@@ -135,7 +135,7 @@ def test_hold_dt_list_cycles_and_backwards_time_rejected() -> None:
 
 
 def test_runner_flags_unexpected_and_missing_commits(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
-    happy = next(s for s in CATALOG if s["name"] == "happy_arm_raised_mark")
+    happy = next(s for s in CATALOG if s["name"] == "happy_clap_mark")
     wrong = dict(happy, name="wrong_expectation", expected_committed=[{"action": "toggle_panel", "t": 2.0}])
     catalog = tmp_path / "scenarios.json"
     catalog.write_text(json.dumps([happy, wrong]), encoding="utf-8")

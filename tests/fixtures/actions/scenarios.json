@@ -1,36 +1,36 @@
 [
   {
-    "name": "happy_arm_raised_mark",
-    "description": "Arm, wait out warmup, raise an arm once with good guidance: exactly one mark after pending_seconds.",
+    "name": "happy_clap_mark",
+    "description": "Arm, wait out warmup, clap once with good guidance: exactly one mark after pending_seconds.",
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"t": 1.2, "gestures": ["clap"]},
       {"from": 1.2, "to": 2.5, "fps": 30}
     ],
     "expected_committed": [{"action": "mark", "t": 2.0}],
-    "expected_outcomes": [{"outcome": "committed", "action": "mark", "gesture": "arm_raised", "reason": null, "t": 2.0}],
+    "expected_outcomes": [{"outcome": "committed", "action": "mark", "gesture": "clap", "reason": null, "t": 2.0}],
     "expected_final_mode": "cooldown"
   },
   {
-    "name": "happy_arms_crossed_toggle_freeze",
-    "description": "Happy path for arms_crossed -> toggle_freeze.",
+    "name": "happy_wave_toggle_freeze",
+    "description": "Happy path for wave -> toggle_freeze.",
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["arms_crossed"]},
+      {"t": 1.2, "gestures": ["wave"]},
       {"from": 1.2, "to": 2.5, "fps": 30}
     ],
     "expected_committed": [{"action": "toggle_freeze", "t": 2.0}],
     "expected_final_mode": "cooldown"
   },
   {
-    "name": "happy_arms_open_toggle_panel",
-    "description": "Happy path for arms_open -> toggle_panel.",
+    "name": "happy_swipe_right_toggle_panel",
+    "description": "Happy path for swipe_right -> toggle_panel.",
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["arms_open"]},
+      {"t": 1.2, "gestures": ["swipe_right"]},
       {"from": 1.2, "to": 2.5, "fps": 30}
     ],
     "expected_committed": [{"action": "toggle_panel", "t": 2.0}],
@@ -41,7 +41,7 @@
     "description": "Never armed: a mapped gesture with perfect guidance is ignored as disarmed. Gestures never arm.",
     "steps": [
       {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"t": 1.2, "gestures": ["clap"]},
       {"from": 1.2, "to": 2.5, "fps": 30}
     ],
     "expected_committed": [],
@@ -54,7 +54,7 @@
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 0.5, "fps": 30},
-      {"t": 0.6, "gestures": ["arm_raised"]},
+      {"t": 0.6, "gestures": ["clap"]},
       {"from": 0.6, "to": 2.0, "fps": 30}
     ],
     "expected_committed": [],
@@ -67,9 +67,9 @@
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"t": 1.2, "gestures": ["clap"]},
       {"from": 1.2, "to": 1.45, "fps": 30},
-      {"t": 1.5, "gestures": ["arms_crossed"]},
+      {"t": 1.5, "gestures": ["wave"]},
       {"from": 1.5, "to": 2.5, "fps": 30}
     ],
     "expected_committed": [{"action": "mark", "t": 2.0}],
@@ -81,11 +81,11 @@
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["arms_open", "arm_raised"]},
+      {"t": 1.2, "gestures": ["swipe_right", "clap"]},
       {"from": 1.2, "to": 2.5, "fps": 30}
     ],
     "expected_committed": [{"action": "toggle_panel", "t": 2.0}],
-    "expected_outcomes": [{"outcome": "ignored", "gesture": "arm_raised", "reason": "pending", "t": 1.2}]
+    "expected_outcomes": [{"outcome": "ignored", "gesture": "clap", "reason": "pending", "t": 1.2}]
   },
   {
     "name": "gesture_during_cooldown",
@@ -93,11 +93,11 @@
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"t": 1.2, "gestures": ["clap"]},
       {"from": 1.2, "to": 2.95, "fps": 30},
-      {"t": 3.0, "gestures": ["arms_open"]},
+      {"t": 3.0, "gestures": ["swipe_right"]},
       {"from": 3.0, "to": 4.15, "fps": 30},
-      {"t": 4.2, "gestures": ["arms_crossed"]},
+      {"t": 4.2, "gestures": ["wave"]},
       {"from": 4.2, "to": 5.5, "fps": 30}
     ],
     "expected_committed": [{"action": "mark", "t": 2.0}, {"action": "toggle_freeze", "t": 5.0}],
@@ -105,32 +105,37 @@
     "expected_final_mode": "cooldown"
   },
   {
-    "name": "wave_unmapped",
-    "description": "wave is not in the default mapping: ignored as unmapped, never pending.",
-    "steps": [
-      {"t": 0.0, "command": "arm"},
-      {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["wave"]},
-      {"from": 1.2, "to": 2.5, "fps": 30}
-    ],
-    "expected_committed": [],
-    "expected_outcomes": [{"outcome": "ignored", "action": null, "gesture": "wave", "reason": "unmapped", "t": 1.2}],
-    "expected_final_mode": "armed"
-  },
-  {
-    "name": "custom_mapping_override",
-    "description": "Config override mapping {wave: mark}: arm_raised becomes unmapped and wave commits mark.",
-    "config": {"mapping": {"wave": "mark"}},
+    "name": "ignored_natural_postures_unmapped",
+    "description": "Head scratch (arm_raised) and arms crossed while waiting are unmapped even when armed, so neither creates a pending action.",
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
       {"t": 1.2, "gestures": ["arm_raised"]},
       {"from": 1.2, "to": 1.45, "fps": 30},
+      {"t": 1.5, "gestures": ["arms_crossed"]},
+      {"from": 1.5, "to": 2.5, "fps": 30}
+    ],
+    "expected_committed": [],
+    "expected_outcomes": [
+      {"outcome": "ignored", "action": null, "gesture": "arm_raised", "reason": "unmapped", "t": 1.2},
+      {"outcome": "ignored", "action": null, "gesture": "arms_crossed", "reason": "unmapped", "t": 1.5}
+    ],
+    "expected_final_mode": "armed"
+  },
+  {
+    "name": "custom_mapping_override",
+    "description": "Config override mapping {wave: mark}: clap becomes unmapped and wave commits mark.",
+    "config": {"mapping": {"wave": "mark"}},
+    "steps": [
+      {"t": 0.0, "command": "arm"},
+      {"from": 0.0, "to": 1.0, "fps": 30},
+      {"t": 1.2, "gestures": ["clap"]},
+      {"from": 1.2, "to": 1.45, "fps": 30},
       {"t": 1.5, "gestures": ["wave"]},
       {"from": 1.5, "to": 2.5, "fps": 30}
     ],
     "expected_committed": [{"action": "mark", "t": 2.3}],
-    "expected_outcomes": [{"outcome": "ignored", "gesture": "arm_raised", "reason": "unmapped", "t": 1.2}]
+    "expected_outcomes": [{"outcome": "ignored", "gesture": "clap", "reason": "unmapped", "t": 1.2}]
   },
   {
     "name": "not_ready_at_gesture_time",
@@ -138,9 +143,9 @@
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["arm_raised"], "guidance_state": "partial"},
+      {"t": 1.2, "gestures": ["clap"], "guidance_state": "partial"},
       {"from": 1.2, "to": 1.45, "fps": 30},
-      {"t": 1.5, "gestures": ["arms_open"], "guidance_state": "too_far"},
+      {"t": 1.5, "gestures": ["swipe_right"], "guidance_state": "too_far"},
       {"from": 1.5, "to": 2.5, "fps": 30}
     ],
     "expected_committed": [],
@@ -156,7 +161,7 @@
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"t": 1.2, "gestures": ["clap"]},
       {"from": 1.2, "to": 1.45, "fps": 30},
       {"t": 1.5, "guidance_state": "no_body"},
       {"from": 1.5, "to": 2.5, "fps": 30}
@@ -171,7 +176,7 @@
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["arms_crossed"], "stream": "degraded"},
+      {"t": 1.2, "gestures": ["wave"], "stream": "degraded"},
       {"from": 1.2, "to": 2.5, "fps": 30}
     ],
     "expected_committed": [],
@@ -184,7 +189,7 @@
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["arms_crossed"]},
+      {"t": 1.2, "gestures": ["wave"]},
       {"from": 1.2, "to": 1.45, "fps": 30},
       {"t": 1.5, "stream": "degraded"},
       {"from": 1.5, "to": 2.5, "fps": 30}
@@ -199,11 +204,11 @@
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"t": 1.2, "gestures": ["clap"]},
       {"from": 1.2, "to": 1.45, "fps": 30},
       {"t": 1.8},
       {"from": 1.8, "to": 1.95, "fps": 30},
-      {"t": 2.0, "gestures": ["arm_raised"]},
+      {"t": 2.0, "gestures": ["clap"]},
       {"from": 2.0, "to": 3.0, "fps": 30}
     ],
     "expected_committed": [],
@@ -221,9 +226,9 @@
       {"from": 0.0, "to": 1.0, "fps": 30},
       {"t": 1.5},
       {"from": 1.5, "to": 1.65, "fps": 30},
-      {"t": 1.7, "gestures": ["arm_raised"]},
+      {"t": 1.7, "gestures": ["clap"]},
       {"from": 1.7, "to": 2.75, "fps": 30},
-      {"t": 2.8, "gestures": ["arms_open"]},
+      {"t": 2.8, "gestures": ["swipe_right"]},
       {"from": 2.8, "to": 4.0, "fps": 30}
     ],
     "expected_committed": [{"action": "toggle_panel", "t": 3.6}],
@@ -236,7 +241,7 @@
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 3.5, "fps": 30},
-      {"t": 3.6, "gestures": ["arm_raised"]},
+      {"t": 3.6, "gestures": ["clap"]},
       {"from": 3.6, "to": 4.5, "fps": 30}
     ],
     "expected_committed": [],
@@ -250,7 +255,7 @@
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.45, "fps": 30},
-      {"t": 1.5, "gestures": ["arm_raised"]},
+      {"t": 1.5, "gestures": ["clap"]},
       {"from": 1.5, "to": 2.5, "fps": 30}
     ],
     "expected_committed": [],
@@ -266,7 +271,7 @@
       {"from": 0.0, "to": 2.5, "fps": 30},
       {"t": 2.5, "command": "arm"},
       {"from": 2.5, "to": 3.45, "fps": 30},
-      {"t": 3.5, "gestures": ["arm_raised"]},
+      {"t": 3.5, "gestures": ["clap"]},
       {"from": 3.5, "to": 4.5, "fps": 30}
     ],
     "expected_committed": [{"action": "mark", "t": 4.3}],
@@ -278,11 +283,11 @@
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"t": 1.2, "gestures": ["clap"]},
       {"from": 1.2, "to": 1.45, "fps": 30},
       {"t": 1.5, "command": "cancel"},
       {"from": 1.5, "to": 2.45, "fps": 30},
-      {"t": 2.5, "gestures": ["arms_open"]},
+      {"t": 2.5, "gestures": ["swipe_right"]},
       {"from": 2.5, "to": 3.5, "fps": 30}
     ],
     "expected_committed": [{"action": "toggle_panel", "t": 3.3}],
@@ -294,11 +299,11 @@
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["arm_raised"]},
+      {"t": 1.2, "gestures": ["clap"]},
       {"from": 1.2, "to": 1.45, "fps": 30},
       {"t": 1.5, "command": "disarm"},
       {"from": 1.5, "to": 1.95, "fps": 30},
-      {"t": 2.0, "gestures": ["arm_raised"]},
+      {"t": 2.0, "gestures": ["clap"]},
       {"from": 2.0, "to": 3.0, "fps": 30}
     ],
     "expected_committed": [],
@@ -314,7 +319,7 @@
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["arms_crossed"]},
+      {"t": 1.2, "gestures": ["wave"]},
       {"from": 1.2, "to": 1.45, "fps": 30},
       {"t": 1.5, "command": "disarm", "reason": "reconnect"},
       {"from": 1.5, "to": 2.5, "fps": 30}
@@ -324,31 +329,31 @@
     "expected_final_mode": "disarmed"
   },
   {
-    "name": "bounce_arm_raised",
-    "description": "Detector bounces: arm_raised re-emitted on every frame for 2.3 s (shorter than pending + cooldown). Exactly one mark.",
+    "name": "bounce_clap",
+    "description": "Detector bounces: clap re-emitted on every frame for 2.3 s (shorter than pending + cooldown). Exactly one mark.",
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["arm_raised"]},
-      {"from": 1.2, "to": 3.5, "fps": 30, "gestures": ["arm_raised"]},
+      {"t": 1.2, "gestures": ["clap"]},
+      {"from": 1.2, "to": 3.5, "fps": 30, "gestures": ["clap"]},
       {"from": 3.5, "to": 4.5, "fps": 30}
     ],
     "expected_committed": [{"action": "mark", "t": 2.0}],
     "expected_outcomes": [
-      {"outcome": "ignored", "gesture": "arm_raised", "reason": "pending", "t": 1.5},
-      {"outcome": "ignored", "gesture": "arm_raised", "reason": "cooldown", "t": 2.0},
-      {"outcome": "ignored", "gesture": "arm_raised", "reason": "cooldown", "t": 3.5}
+      {"outcome": "ignored", "gesture": "clap", "reason": "pending", "t": 1.5},
+      {"outcome": "ignored", "gesture": "clap", "reason": "cooldown", "t": 2.0},
+      {"outcome": "ignored", "gesture": "clap", "reason": "cooldown", "t": 3.5}
     ],
     "expected_final_mode": "armed"
   },
   {
     "name": "sustained_repeat_past_cooldown",
-    "description": "Documented limit: if the detector re-emitted arm_raised every frame for 3.8 s, cooldown alone allows a second mark at 4.8. Safety here relies on GestureEngine emitting edge events only.",
+    "description": "Documented limit: if the detector re-emitted clap every frame for 3.8 s, cooldown alone allows a second mark at 4.8. Safety here relies on GestureEngine emitting edge events only.",
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["arm_raised"]},
-      {"from": 1.2, "to": 5.0, "fps": 30, "gestures": ["arm_raised"]}
+      {"t": 1.2, "gestures": ["clap"]},
+      {"from": 1.2, "to": 5.0, "fps": 30, "gestures": ["clap"]}
     ],
     "expected_committed": [{"action": "mark", "t": 2.0}, {"action": "mark", "t": 4.8}]
   },
@@ -358,9 +363,9 @@
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
-      {"t": 1.2, "gestures": ["arm_raised"], "guidance_state": null},
+      {"t": 1.2, "gestures": ["clap"], "guidance_state": null},
       {"from": 1.2, "to": 1.45, "fps": 30},
-      {"t": 1.5, "gestures": ["arm_raised"]},
+      {"t": 1.5, "gestures": ["clap"]},
       {"from": 1.5, "to": 1.75, "fps": 30},
       {"t": 1.8, "guidance_state": null},
       {"from": 1.8, "to": 3.0, "fps": 30, "guidance_state": null}
@@ -378,7 +383,7 @@
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.2, "dt": 0.29},
-      {"t": 1.45, "gestures": ["arm_raised"]},
+      {"t": 1.45, "gestures": ["clap"]},
       {"from": 1.45, "to": 2.5, "dt": 0.29}
     ],
     "expected_committed": [{"action": "mark", "t": 2.32}],
@@ -390,7 +395,7 @@
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.3, "dt": [0.02, 0.29, 0.11]},
-      {"t": 1.4, "gestures": ["arms_crossed"]},
+      {"t": 1.4, "gestures": ["wave"]},
       {"from": 1.4, "to": 2.6, "dt": [0.02, 0.29, 0.11]}
     ],
     "expected_committed": [{"action": "toggle_freeze", "t": 2.24}],

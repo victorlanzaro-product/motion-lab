@@ -42,8 +42,8 @@ def test_hello_and_initial_status_match_contract_examples(monkeypatch):
     assert hello["actions"] == {
         "enabled": True,
         "mapping": {
-            "arm_raised": "mark", "arms_crossed": "toggle_freeze",
-            "arms_open": "toggle_panel",
+            "clap": "mark", "wave": "toggle_freeze",
+            "swipe_right": "toggle_panel",
         },
         "pending_seconds": 0.8, "cooldown_seconds": 2.0, "warmup_seconds": 1.0,
     }
@@ -310,7 +310,7 @@ def test_cancel_event_only_reaches_owner_and_ignored_never_goes_on_wire(monkeypa
             # Use one synthetic same-frame input to create a pending action.
             runner._update_actions_for_frame(
                 frame["timestamp"] + 0.01,
-                [type("Gesture", (), {"name": "arm_raised"})()],
+                [type("Gesture", (), {"name": "clap"})()],
                 {"state": "ready", "stream": "ok"},
             )
             pending = receive_until(owner, lambda item: item.get("type") == "action_status" and item["mode"] == "pending")
@@ -319,7 +319,7 @@ def test_cancel_event_only_reaches_owner_and_ignored_never_goes_on_wire(monkeypa
             event = receive_until(owner, lambda item: item.get("type") == "action_event")
             assert event == {
                 "type": "action_event", "outcome": "cancelled", "action": "mark",
-                "gesture": "arm_raised", "reason": "user",
+                "gesture": "clap", "reason": "user",
                 "timestamp": round(frame["timestamp"] + 0.01, 3),
             }
 
@@ -329,7 +329,7 @@ def test_cancel_event_only_reaches_owner_and_ignored_never_goes_on_wire(monkeypa
                 start = runner._last_frame_timestamp
             assert start is not None
             runner._update_actions_for_frame(
-                start + 0.01, [type("Gesture", (), {"name": "arms_crossed"})()],
+                start + 0.01, [type("Gesture", (), {"name": "wave"})()],
                 {"state": "ready", "stream": "ok"},
             )
             runner._update_actions_for_frame(start + 0.07, [], {"state": "ready", "stream": "ok"})
@@ -339,7 +339,7 @@ def test_cancel_event_only_reaches_owner_and_ignored_never_goes_on_wire(monkeypa
             assert cooldown["cooldown_until"] == round(start + 2.07, 3)
 
             # An ignored gesture is evaluated but never offered on the wire.
-            runner._update_actions_for_frame(start + 0.08, [type("Gesture", (), {"name": "wave"})()], {"state": "ready", "stream": "ok"})
+            runner._update_actions_for_frame(start + 0.08, [type("Gesture", (), {"name": "arm_raised"})()], {"state": "ready", "stream": "ok"})
             with runner._lock:
                 other_subscriber = next(sub for sub in runner._subscribers if sub is not runner._action_owner)
                 control_messages = list(other_subscriber._control)

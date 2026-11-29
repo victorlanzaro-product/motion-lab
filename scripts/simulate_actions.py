@@ -15,13 +15,13 @@ gesture recognition itself — that still needs the human camera checkpoint.
 Catalog format (a JSON list of scenarios)::
 
     {
-      "name": "happy_arm_raised_mark",
+      "name": "happy_clap_mark",
       "description": "...",
       "config": {"armed_timeout_seconds": 3.0},          # optional ActionConfig overrides
       "steps": [
         {"t": 0.0, "command": "arm"},                    # arm | cancel | disarm (+ optional "reason")
         {"from": 0.0, "to": 1.0, "fps": 30},             # hold: frames in (from, to]
-        {"t": 1.2, "gestures": ["arm_raised"]},          # one frame
+        {"t": 1.2, "gestures": ["clap"]},                # one frame
         {"from": 1.2, "to": 2.5, "dt": 0.29}             # hold with explicit frame step(s)
       ],
       "expected_committed": [{"action": "mark", "t": 2.0}],
