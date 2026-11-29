@@ -12,6 +12,7 @@ import csv
 import threading
 import time
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -51,6 +52,7 @@ from backend.web.pipeline import PipelineRunner, Subscriber  # noqa: E402
 
 LEFT_WRIST_X = 0.2  # off-centre on purpose: a mirrored copy would read 0.8
 LOCAL_TEST_ORIGIN = "http://127.0.0.1:8000"
+NO_EXPERIENCE_DIST = Path(__file__).resolve().parent / ".no-experience-dist"
 
 
 class TestClient(FastAPITestClient):
@@ -157,6 +159,7 @@ def build(
         "camera": CameraConfig(width=320, height=240),
         "preview_width": 160,
         "idle_seconds": 0.2,
+        "experience_dir": NO_EXPERIENCE_DIST,
     }
     config_values.update(overrides)
     config = WebConfig(**config_values)
@@ -1079,7 +1082,9 @@ def test_dataset_stats_route_never_500_on_corrupt_csv(tmp_path):
     dataset_path = tmp_path / "dataset.csv"
     dataset_path.write_text("session_id,label\ns0,idle\n", encoding="utf-8")
 
-    with TestClient(create_app(WebConfig(dataset_path=dataset_path))) as client:
+    with TestClient(
+        create_app(WebConfig(dataset_path=dataset_path, experience_dir=tmp_path / "no-dist"))
+    ) as client:
         response = client.get("/dataset/stats")
 
     assert response.status_code == 200
@@ -1092,7 +1097,9 @@ def test_dataset_stats_route_returns_the_shared_stats_for_its_configured_path(tm
     """The endpoint exposes the same on-disk snapshot as the CLI/report code."""
     dataset_path = tmp_path / "missing.csv"
 
-    with TestClient(create_app(WebConfig(dataset_path=dataset_path))) as client:
+    with TestClient(
+        create_app(WebConfig(dataset_path=dataset_path, experience_dir=tmp_path / "no-dist"))
+    ) as client:
         response = client.get("/dataset/stats")
 
     assert response.status_code == 200
@@ -1107,6 +1114,7 @@ def test_v2_dataset_stats_uses_v2_path_and_includes_wave_coverage(tmp_path):
         model_schema=2,
         model_path=tmp_path / "missing-v2.joblib",
         dataset_path=dataset_path,
+        experience_dir=tmp_path / "no-dist",
     )
 
     with TestClient(create_app(config)) as client:
@@ -1265,6 +1273,7 @@ def test_a_camera_that_flaps_forever_eventually_gives_up():
         retry_backoff_cap=0.002,
         flap_window_seconds=60.0,
         max_flaps_per_window=3,
+        experience_dir=NO_EXPERIENCE_DIST,
     )
     runner = PipelineRunner(
         config, camera_factory=camera_factory, detector_factory=detector_factory
@@ -1325,6 +1334,7 @@ def test_camera_recovers_after_a_transient_failure_and_resumes_streaming(tmp_pat
         retry_backoff_base=0.01,
         retry_backoff_cap=0.02,
         dataset_path=tmp_path / "recovered.csv",
+        experience_dir=tmp_path / "no-dist",
     )
     runner = PipelineRunner(
         config, camera_factory=camera_factory, detector_factory=detector_factory
@@ -1538,7 +1548,7 @@ def test_final_only_control_overflow_closes_socket_for_fresh_snapshot(overflow_m
 def test_the_page_and_its_assets_are_served():
     runner, _ = build()
     with client_for(runner) as client:
-        page = client.get("/")
+        page = client.get("/studio")
         script = client.get("/static/app.js")
         studio_controls = client.get("/static/studio-controls.js")
         favicon = client.get("/favicon.ico")
