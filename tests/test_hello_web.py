@@ -132,3 +132,18 @@ def test_hello_web_defaults_allowlist_and_printed_url_match_loopback_bind(
     assert hello_web.main() == 0
     assert expected in captured["config"].allowed_origins
     assert f"Motion Lab web app on {expected}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("argv, expected", [([], False), (["--actions"], True)])
+def test_hello_web_cli_actions_flag_defaults_off(monkeypatch, argv, expected):
+    captured = {}
+    monkeypatch.setattr(sys, "argv", ["hello_web.py", *argv])
+    monkeypatch.setattr(hello_web, "ensure_model", lambda _path: None)
+    monkeypatch.setattr(
+        hello_web.uvicorn,
+        "run",
+        lambda app, **_kwargs: captured.setdefault("config", app.state.runner.config),
+    )
+
+    assert hello_web.main() == 0
+    assert captured["config"].actions_enabled is expected

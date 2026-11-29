@@ -89,6 +89,12 @@ def main() -> int:
         help="Sprint 11 facial signals (smile, blink, brow, head pose) — off by default",
     )
     parser.add_argument("--face-model", type=Path, default=DEFAULT_FACE_MODEL_PATH)
+    parser.add_argument(
+        "--actions",
+        action="store_true",
+        help="Sprint 20 gesture actions (armed only by click) — off by default; "
+        "enable only for the scripted camera checkpoint",
+    )
     parser.add_argument("--open", action="store_true", help="open the browser on startup")
     args = parser.parse_args()
 
@@ -118,6 +124,7 @@ def main() -> int:
         dataset_path=args.dataset,
         face_enabled=args.face,
         face_model_path=args.face_model,
+        actions_enabled=args.actions,
         allowed_origins=allowed_origins,
     )
 
