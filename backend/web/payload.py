@@ -8,9 +8,8 @@ Three rules shape what travels:
   * **Coordinates stay raw.** Normalized, unmirrored, exactly as the estimator
     produced them. Mirroring is a display concern (Sprint 01): the browser flips
     at draw time, so the payload keeps left/right meaning what they mean.
-  * **The preview and pose input are separate.** By default pose runs on the
-    full sensor frame; an optional max input width can reduce inference input.
-    The JPEG preview has its own size and quality controls.
+  * **The preview and pose input are separate.** Pose runs on the full sensor
+    frame. The JPEG preview has its own size and quality controls.
 
 The topology (`ARM_CHAINS`) is sent to the client instead of being hardcoded in
 JavaScript: the bone table is domain knowledge and belongs in one place.

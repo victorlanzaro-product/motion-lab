@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from backend.vision import resize_frame
-from scripts.bench_pipeline import Config, synthetic_frames
+from scripts.bench_pipeline import Config, resize_for_benchmark, synthetic_frames
 from backend.web.payload import encode_preview
 
 
@@ -20,7 +19,7 @@ def test_synthetic_sequence_is_deterministic_and_has_expected_size():
 def test_resize_frame_preserves_capture_identity_and_aspect_ratio():
     original = synthetic_frames(1)[0]
 
-    resized = resize_frame(original, 960)
+    resized = resize_for_benchmark(original, 960)
 
     assert resized.image.shape == (540, 960, 3)
     assert (resized.index, resized.timestamp) == (original.index, original.timestamp)

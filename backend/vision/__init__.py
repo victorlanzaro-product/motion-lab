@@ -37,7 +37,6 @@ from backend.vision.pose_detector import (
     PoseDetector,
     PoseModelError,
     ensure_model,
-    resize_frame,
 )
 
 __all__ = [
@@ -68,7 +67,6 @@ __all__ = [
     "draw_trail",
     "ensure_face_model",
     "ensure_model",
-    "resize_frame",
     "euler_from_matrix",
     "to_pixel",
 ]

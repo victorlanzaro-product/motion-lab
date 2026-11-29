@@ -88,7 +88,6 @@ from backend.vision import (
     PoseConfig,
     PoseDetector,
     PoseModelError,
-    resize_frame,
     Side,
     ensure_face_model,
     ensure_model,
@@ -181,16 +180,8 @@ class WebConfig:
         "http://localhost:8000",
         "http://[::1]:8000",
     )
-    #: Optional max width for pose inference. Zero preserves full camera input;
-    #: the benchmark showed no clear speed gain, so reduced input stays opt-in.
-    pose_input_width: int = 0
-    #: OpenCV JPEG Huffman optimization reduces bytes at additional CPU cost;
-    #: None preserves OpenCV's default encoding path.
-    jpeg_optimize: Optional[bool] = None
 
     def __post_init__(self) -> None:
-        if type(self.pose_input_width) is not int or self.pose_input_width < 0:
-            raise ValueError("pose_input_width must be a non-negative integer")
         if type(self.model_schema) is not int or self.model_schema not in (1, 2):
             raise ValueError("model_schema must be 1 or 2")
         if isinstance(self.allowed_origins, str):
@@ -1126,8 +1117,7 @@ class PipelineRunner:
                 idle_since = None
                 # `PoseSnapshot.inference_ms` is timed by PoseDetector with
                 # perf_counter around the landmarker call itself.
-                pose_frame = resize_frame(frame, self.config.pose_input_width)
-                snapshot = detector.detect(pose_frame)
+                snapshot = detector.detect(frame)
                 pose_ms = snapshot.inference_ms
 
                 features_started = time.perf_counter()
@@ -1213,7 +1203,6 @@ class PipelineRunner:
                         frame.image,  # raw, unmirrored: the browser flips at draw time
                         width=self.config.preview_width,
                         quality=self.config.jpeg_quality,
-                        optimize=self.config.jpeg_optimize,
                     ),
                     fps=camera.fps,
                     trails=trails,

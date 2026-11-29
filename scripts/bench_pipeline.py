@@ -20,7 +20,7 @@ import numpy as np
 
 from backend.camera import Frame
 from backend.features import extract
-from backend.vision import PoseConfig, PoseDetector, ensure_model, resize_frame
+from backend.vision import PoseConfig, PoseDetector, ensure_model
 from backend.web.payload import encode_preview
 
 
@@ -51,6 +51,15 @@ def synthetic_frames(count: int, width: int = 1280, height: int = 720) -> list[F
     return frames
 
 
+def resize_for_benchmark(frame: Frame, width: int) -> Frame:
+    """Benchmark a reduced pose input without altering captured identity."""
+    if width <= 0 or frame.width <= width:
+        return frame
+    height = max(1, int(round(frame.height * width / frame.width)))
+    image = cv2.resize(frame.image, (width, height), interpolation=cv2.INTER_AREA)
+    return Frame(image=image, index=frame.index, timestamp=frame.timestamp)
+
+
 def _percentile(values: list[float], p: float) -> float:
     return float(np.percentile(np.asarray(values, dtype=np.float64), p))
 
@@ -74,7 +83,7 @@ def run_config(
                 frame = Frame(frame.image, frame.index, frame.timestamp + repeat * len(frames) / 30)
                 started = time.perf_counter()
                 resize_started = time.perf_counter()
-                pose_frame = resize_frame(frame, config.pose_width)
+                pose_frame = resize_for_benchmark(frame, config.pose_width)
                 resize_ms = (time.perf_counter() - resize_started) * 1000
                 snapshot = detector.detect(pose_frame)
                 pose_ms = snapshot.inference_ms
