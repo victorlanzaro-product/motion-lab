@@ -39,7 +39,7 @@ from typing import Deque, Optional
 
 from backend.features.features import FrameFeatures
 from backend.features.velocity import Direction, MotionState
-from backend.gestures.rules import arm_raised, arms_crossed, arms_open
+from backend.gestures.rules import arm_raised, arms_crossed, arms_open, both_arms_up
 from backend.vision.landmarks import Side
 
 #: Wire/attribute names for the two arms, in the order gestures report them.
@@ -64,6 +64,22 @@ class GestureConfig:
     wave_window_seconds: float = 1.5
     #: Reversals needed inside the window to call it a wave.
     wave_min_reversals: int = 3
+    #: Minimum horizontal wrist speed, in shoulder widths per second, for swipes.
+    swipe_speed_threshold: float = 1.0
+    #: Minimum horizontal displacement for a swipe, in shoulder widths.
+    swipe_min_displacement: float = 0.25
+    #: Maximum span between swipe start and end, in seconds.
+    swipe_window_seconds: float = 0.5
+    #: Refractory period for either swipe direction, in seconds.
+    swipe_cooldown_seconds: float = 0.8
+    #: Clap begins with wrists farther apart than this, in shoulder widths.
+    clap_open_threshold: float = 1.0
+    #: Clap ends with wrists closer than this, in shoulder widths.
+    clap_closed_threshold: float = 0.35
+    #: Maximum duration from open to closed wrists, in seconds.
+    clap_window_seconds: float = 0.4
+    #: Refractory period between claps, in seconds.
+    clap_cooldown_seconds: float = 0.6
 
 
 @dataclass(frozen=True)
@@ -158,6 +174,72 @@ class _WaveDetector:
         self._reversals.clear()
 
 
+class _SwipeDetector:
+    """Detect a fast horizontal wrist displacement using the frame clock.
+
+    Raw coordinates are unmirrored. On the mirrored display raw x decreasing
+    moves the hand to screen-right, so negative velocity emits `swipe_right`.
+    """
+
+    def __init__(self, config: GestureConfig) -> None:
+        self._config = config
+        self._samples: Deque[tuple[float, float]] = deque()
+
+    def update(
+        self,
+        timestamp: float,
+        offset: Optional[float],
+        velocity: Optional[float],
+        direction: int,
+    ) -> bool:
+        if offset is None or velocity is None or timestamp < (self._samples[-1][0] if self._samples else timestamp):
+            self._samples.clear()
+            if offset is None or velocity is None:
+                return False
+        self._samples.append((timestamp, offset))
+        cutoff = timestamp - self._config.swipe_window_seconds
+        while len(self._samples) > 1 and self._samples[0][0] < cutoff:
+            self._samples.popleft()
+        displacement = direction * (offset - self._samples[0][1])
+        return (
+            direction * velocity >= self._config.swipe_speed_threshold
+            and displacement >= self._config.swipe_min_displacement
+            and timestamp - self._samples[0][0] <= self._config.swipe_window_seconds
+        )
+
+    def reset(self) -> None:
+        self._samples.clear()
+
+
+class _ClapDetector:
+    """Detect wrists closing from the open to closed threshold in time."""
+
+    def __init__(self, config: GestureConfig) -> None:
+        self._config = config
+        self._open_since: Optional[float] = None
+
+    def update(self, timestamp: float, distance: Optional[float]) -> bool:
+        if distance is None:
+            self._open_since = None
+            return False
+        if distance > self._config.clap_open_threshold:
+            self._open_since = timestamp
+            return False
+        if distance < self._config.clap_closed_threshold and self._open_since is not None:
+            elapsed = timestamp - self._open_since
+            self._open_since = None
+            return 0 <= elapsed <= self._config.clap_window_seconds
+        if (
+            self._open_since is not None
+            and timestamp - self._open_since > self._config.clap_window_seconds
+        ):
+            self._open_since = None
+        return False
+
+    def reset(self) -> None:
+        self._open_since = None
+
+
 class GestureEngine:
     """Feed it `FrameFeatures` and `MotionState` in order; it answers what
     happened.
@@ -173,6 +255,7 @@ class GestureEngine:
             "right_arm_raised": _Debounce(config.hold_seconds),
             "arms_crossed": _Debounce(config.hold_seconds),
             "arms_open": _Debounce(config.hold_seconds),
+            "both_arms_up": _Debounce(config.hold_seconds),
         }
         self._triggers = {
             key: _EdgeCooldown(config.cooldown_seconds)
@@ -183,9 +266,22 @@ class GestureEngine:
                 "arms_open",
                 "left_wave",
                 "right_wave",
+                "both_arms_up",
             )
         }
+        for name in ("left", "right"):
+            for direction in ("swipe_left", "swipe_right"):
+                self._triggers[f"{name}_{direction}"] = _EdgeCooldown(
+                    config.swipe_cooldown_seconds
+                )
+        self._triggers["clap"] = _EdgeCooldown(config.clap_cooldown_seconds)
         self._waves = {"left": _WaveDetector(config), "right": _WaveDetector(config)}
+        self._swipes = {
+            f"{name}_{direction}": _SwipeDetector(config)
+            for name, _side in SIDES
+            for direction in ("swipe_left", "swipe_right")
+        }
+        self._clap = _ClapDetector(config)
 
     def reset(self) -> None:
         """Drop all temporal state.
@@ -202,6 +298,9 @@ class GestureEngine:
             trigger.reset()
         for wave in self._waves.values():
             wave.reset()
+        for swipe in self._swipes.values():
+            swipe.reset()
+        self._clap.reset()
 
     def update(self, features: FrameFeatures, motion: MotionState) -> list[GestureEvent]:
         t = features.timestamp
@@ -228,5 +327,27 @@ class GestureEngine:
         )
         if self._triggers["arms_open"].update(t, open_):
             events.append(GestureEvent("arms_open", None, features.frame_index, t))
+
+        both_up = self._holds["both_arms_up"].update(t, bool(both_arms_up(features)))
+        if self._triggers["both_arms_up"].update(t, both_up):
+            events.append(GestureEvent("both_arms_up", None, features.frame_index, t))
+
+        # velocity_x is positive as raw x increases. Mirroring reverses that
+        # direction, so positive means swipe_left on screen and negative means
+        # swipe_right. The event side remains the anatomical wrist side.
+        for name, side in SIDES:
+            arm_motion = motion.arm(side)
+            offset = getattr(features, f"{name}_wrist_offset_x")
+            for gesture_name, direction in (("swipe_left", 1), ("swipe_right", -1)):
+                key = f"{name}_{gesture_name}"
+                active = self._swipes[key].update(
+                    t, offset, arm_motion.velocity_x, direction
+                )
+                if self._triggers[key].update(t, active):
+                    events.append(GestureEvent(gesture_name, name, features.frame_index, t))
+
+        clap = self._clap.update(t, features.wrist_distance)
+        if self._triggers["clap"].update(t, clap):
+            events.append(GestureEvent("clap", None, features.frame_index, t))
 
         return events

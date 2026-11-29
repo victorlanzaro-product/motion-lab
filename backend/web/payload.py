@@ -39,6 +39,8 @@ from backend.vision.face_landmarks import (
 from backend.vision.landmarks import (
     ARM_CHAINS,
     ARM_LANDMARKS,
+    BODY_CONNECTIONS,
+    BODY_LANDMARKS,
     DEFAULT_VISIBILITY_THRESHOLD,
     Point,
     PoseSnapshot,
@@ -105,6 +107,21 @@ def landmarks_payload(snapshot: PoseSnapshot) -> dict[str, dict[str, float]]:
     """
     payload: dict[str, dict[str, float]] = {}
     for landmark in ARM_LANDMARKS:
+        point = snapshot.point(landmark)
+        if point is None:
+            continue
+        payload[str(int(landmark))] = {
+            "x": _round(point.x, COORD_DIGITS),
+            "y": _round(point.y, COORD_DIGITS),
+            "v": _round(point.visibility, 3),
+        }
+    return payload
+
+
+def body_payload(snapshot: PoseSnapshot) -> dict[str, dict[str, float]]:
+    """S22 body overlay points, with facial detail excluded by contract."""
+    payload: dict[str, dict[str, float]] = {}
+    for landmark in BODY_LANDMARKS:
         point = snapshot.point(landmark)
         if point is None:
             continue
@@ -305,6 +322,7 @@ def frame_message(
         "confidence": _round(snapshot.confidence(), 3),
         "image": preview,
         "landmarks": landmarks_payload(snapshot),
+        "body": body_payload(snapshot),
         "features": features_payload(features),
         "motion": motion_payload(motion),
         "trail": {name: trail_payload(trail) for name, trail in trails.items()},
@@ -320,7 +338,10 @@ def frame_message(
 #: Gesture names the engine can emit — declared here so the frontend's
 #: translation table (`DIRECTION_LABEL`-style) has a fixed list to work from
 #: instead of inferring it from whatever happens to show up first.
-GESTURE_NAMES: tuple[str, ...] = ("arm_raised", "wave", "arms_crossed", "arms_open")
+GESTURE_NAMES: tuple[str, ...] = (
+    "arm_raised", "wave", "arms_crossed", "arms_open", "both_arms_up",
+    "swipe_left", "swipe_right", "clap",
+)
 
 
 def hello_message(
@@ -403,6 +424,9 @@ def hello_message(
         # client tell "this server's face overlay contract is different from
         # what I was built against" apart from "no topology sent at all".
         "face_mesh_version": FACE_MESH_CONTRACT_VERSION,
+        "body_landmarks": [int(lm) for lm in BODY_LANDMARKS],
+        "body_connections": [[int(a), int(b)] for a, b in BODY_CONNECTIONS],
+        "experience_version": 1,
     }
 
 

@@ -134,6 +134,10 @@ class WebConfig:
     #: frame, so this trades picture size against bandwidth, never accuracy.
     preview_width: int = 640
     jpeg_quality: int = 70
+    #: Built S22 experience bundle. `/` falls back to the studio when absent.
+    experience_dir: Path = field(
+        default_factory=lambda: Path(__file__).resolve().parents[2] / "experience" / "dist"
+    )
     visibility_threshold: float = DEFAULT_VISIBILITY_THRESHOLD
     #: How long the camera stays open after the last client leaves. Long enough
     #: to survive a page reload, short enough that a closed tab frees the device.
