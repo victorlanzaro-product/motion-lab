@@ -184,7 +184,7 @@
       "type": "action_event",
       "outcome": "ignored",
       "action": null,
-      "gesture": "wave",
+      "gesture": "arm_raised",
       "reason": "unmapped",
       "timestamp": 12.0
     }
