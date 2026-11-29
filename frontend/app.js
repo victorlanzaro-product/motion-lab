@@ -459,43 +459,82 @@ function recordConfidenceTimeline(message) {
 const calibration = Calibration.createSession();
 let calibrationHello = null;
 let calibrationOpen = true;
-let lastCalibrationFrame = null;
+const calibrationPaint = {
+  visible: null,
+  message: null,
+  stepLabel: null,
+  streamWarning: null,
+  warningHidden: null,
+  holdProgress: null,
+  canRepeat: null,
+};
 
 function applyCalibrationHello(hello) {
   calibration.reset();
-  lastCalibrationFrame = null;
   calibrationHello = hello && hello.guidance && typeof hello.guidance === "object" ? hello.guidance : null;
-  toggle("calibration-panel", false);
+  paintCalibration({ visible: false });
+}
+
+function paintCalibration(view) {
+  if (!view || !view.visible) {
+    if (calibrationPaint.visible !== false) {
+      toggle("calibration-panel", false);
+      calibrationPaint.visible = false;
+    }
+    return;
+  }
+  if (calibrationPaint.visible !== true) {
+    toggle("calibration-panel", true);
+    calibrationPaint.visible = true;
+  }
+  if (calibrationPaint.message !== view.message) {
+    el("calibration-message").textContent = view.message;
+    calibrationPaint.message = view.message;
+  }
+  if (calibrationPaint.stepLabel !== view.stepLabel) {
+    el("calibration-step").textContent = view.stepLabel;
+    calibrationPaint.stepLabel = view.stepLabel;
+  }
+  const warningHidden = !view.streamWarning;
+  if (calibrationPaint.streamWarning !== view.streamWarning) {
+    el("calibration-warning").textContent = view.streamWarning;
+    calibrationPaint.streamWarning = view.streamWarning;
+  }
+  if (calibrationPaint.warningHidden !== warningHidden) {
+    el("calibration-warning").classList.toggle("hidden", warningHidden);
+    calibrationPaint.warningHidden = warningHidden;
+  }
+  if (calibrationPaint.holdProgress !== view.holdProgress) {
+    const fraction = view.holdProgress;
+    el("calibration-hold-fill").style.width = `${Math.round(fraction * 100)}%`;
+    const bar = el("calibration-hold-bar");
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", "1");
+    bar.setAttribute("aria-valuenow", String(fraction));
+    bar.setAttribute("aria-valuetext", "mantenha a posição");
+    calibrationPaint.holdProgress = fraction;
+  }
+  if (calibrationPaint.canRepeat !== view.canRepeat) {
+    toggle("calibration-reset", view.canRepeat);
+    calibrationPaint.canRepeat = view.canRepeat;
+  }
 }
 
 function updateCalibration(frame) {
-  lastCalibrationFrame = frame;
   if (!frame.guidance) {
-    toggle("calibration-panel", false);
+    paintCalibration({ visible: false });
     return;
   }
-  const view = calibration.update(
-    {
-      guidance: frame.guidance,
-      gestures: frame.gestures,
-      timestamp: frame.timestamp,
-    },
-    calibrationHello,
+  paintCalibration(
+    calibration.update(
+      {
+        guidance: frame.guidance,
+        gestures: frame.gestures,
+        timestamp: frame.timestamp,
+      },
+      calibrationHello,
+    ),
   );
-  toggle("calibration-panel", view.visible);
-  if (!view.visible) return;
-  el("calibration-message").textContent = view.message;
-  el("calibration-step").textContent = view.stepLabel;
-  const warning = el("calibration-warning");
-  warning.textContent = view.streamWarning;
-  warning.classList.toggle("hidden", !view.streamWarning);
-  const fraction = view.holdProgress;
-  el("calibration-hold-fill").style.width = `${Math.round(fraction * 100)}%`;
-  const bar = el("calibration-hold-bar");
-  bar.setAttribute("aria-valuemin", "0");
-  bar.setAttribute("aria-valuemax", "1");
-  bar.setAttribute("aria-valuenow", String(fraction));
-  toggle("calibration-reset", view.canRepeat);
 }
 
 const calibrationToggle = el("calibration-toggle");
@@ -518,7 +557,7 @@ const calibrationReset = el("calibration-reset");
 if (calibrationReset) {
   calibrationReset.addEventListener("click", () => {
     calibration.reset();
-    if (lastCalibrationFrame) updateCalibration(lastCalibrationFrame);
+    paintCalibration(calibration.snapshot());
   });
 }
 

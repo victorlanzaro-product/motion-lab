@@ -111,15 +111,36 @@
     return "A captura está lenta. O enquadramento pode oscilar.";
   }
 
-  function holdProgress(guidance, helloGuidance) {
-    const stableSeconds =
-      helloGuidance && typeof helloGuidance.stable_seconds === "number" && helloGuidance.stable_seconds > 0
-        ? helloGuidance.stable_seconds
-        : DEFAULT_STABLE_SECONDS;
-    const readySeconds =
-      guidance && typeof guidance.ready_seconds === "number" && Number.isFinite(guidance.ready_seconds)
-        ? Math.max(0, guidance.ready_seconds)
-        : 0;
+  function stableSecondsFrom(helloGuidance) {
+    if (helloGuidance && typeof helloGuidance.stable_seconds === "number" && helloGuidance.stable_seconds > 0) {
+      return helloGuidance.stable_seconds;
+    }
+    return DEFAULT_STABLE_SECONDS;
+  }
+
+  function readySecondsFrom(guidance) {
+    if (guidance && typeof guidance.ready_seconds === "number" && Number.isFinite(guidance.ready_seconds)) {
+      return Math.max(0, guidance.ready_seconds);
+    }
+    return 0;
+  }
+
+  // `clock.holdFloor` + `clock.timestamp` cap the bar after a reset so the
+  // server's still-counting ready_seconds cannot skip the fresh hold.
+  function holdProgress(guidance, helloGuidance, clock) {
+    const stableSeconds = stableSecondsFrom(helloGuidance);
+    const readySeconds = readySecondsFrom(guidance);
+    if (clock && clock.awaitingFloor) return 0;
+    if (
+      clock &&
+      typeof clock.holdFloor === "number" &&
+      typeof clock.timestamp === "number" &&
+      Number.isFinite(clock.holdFloor) &&
+      Number.isFinite(clock.timestamp)
+    ) {
+      const elapsed = Math.max(0, clock.timestamp - clock.holdFloor);
+      return Math.min(1, Math.min(readySeconds, elapsed) / stableSeconds);
+    }
     return Math.min(1, readySeconds / stableSeconds);
   }
 
@@ -131,13 +152,20 @@
   function createSession() {
     let step = "framing";
     let notReadySince = null;
+    let holdFloor = null;
+    let awaitingFloor = false;
+    let lastGuidance = null;
+    let lastHello = null;
+    let lastTimestamp = null;
 
     function reset() {
       step = "framing";
       notReadySince = null;
+      holdFloor = null;
+      awaitingFloor = true;
     }
 
-    function snapshot(guidance, helloGuidance) {
+    function snapshot(guidance, helloGuidance, timestamp) {
       const visible = Boolean(guidance && typeof guidance === "object");
       return {
         visible,
@@ -145,37 +173,62 @@
         stepLabel: STEP_LABELS[step],
         message: visible ? messageForStep(step, guidance) : "",
         streamWarning: visible ? streamWarning(guidance) : "",
-        holdProgress: visible ? holdProgress(guidance, helloGuidance) : 0,
+        holdProgress: visible
+          ? holdProgress(guidance, helloGuidance, {
+              holdFloor,
+              timestamp,
+              awaitingFloor,
+            })
+          : 0,
         canRepeat: visible && step === "done",
       };
     }
 
     function update(frame, helloGuidance) {
       const guidance = frame && frame.guidance;
+      lastHello = helloGuidance || null;
       if (!guidance || typeof guidance !== "object") {
-        return snapshot(null, helloGuidance);
+        lastGuidance = null;
+        return snapshot(null, helloGuidance, lastTimestamp);
       }
+      lastGuidance = guidance;
 
       const timestamp =
         frame && typeof frame.timestamp === "number" && Number.isFinite(frame.timestamp)
           ? frame.timestamp
           : null;
 
+      // Non-numeric timestamps are ignored for timers and transitions so a
+      // bad clock cannot freeze or skip the hold.
+      if (timestamp === null) {
+        return snapshot(guidance, helloGuidance, lastTimestamp);
+      }
+      lastTimestamp = timestamp;
+
+      if (awaitingFloor) {
+        holdFloor = timestamp;
+        awaitingFloor = false;
+      }
+
       if (guidance.state !== "ready") {
-        if (notReadySince === null && timestamp !== null) notReadySince = timestamp;
+        if (step === "framing") holdFloor = timestamp;
+        if (notReadySince === null) notReadySince = timestamp;
         if (
-          step !== "framing" &&
-          timestamp !== null &&
+          step === "gesture" &&
           notReadySince !== null &&
           timestamp - notReadySince > OFF_READY_SECONDS
         ) {
           step = "framing";
+          holdFloor = timestamp;
+          notReadySince = timestamp;
         }
       } else {
         notReadySince = null;
       }
 
-      const enteredGesture = step === "framing" && guidance.stable === true;
+      const heldLongEnough =
+        holdFloor === null || timestamp - holdFloor >= stableSecondsFrom(helloGuidance);
+      const enteredGesture = step === "framing" && guidance.stable === true && heldLongEnough;
       if (enteredGesture) step = "gesture";
       // Gesture events on the same frame that first becomes stable stay at
       // "gesture" so the person actually sees the raise-your-arm instruction.
@@ -183,10 +236,14 @@
         step = "done";
       }
 
-      return snapshot(guidance, helloGuidance);
+      return snapshot(guidance, helloGuidance, timestamp);
     }
 
-    return { update, reset, snapshot: () => snapshot(null, null) };
+    return {
+      update,
+      reset,
+      snapshot: () => snapshot(lastGuidance, lastHello, lastTimestamp),
+    };
   }
 
   const Calibration = {
