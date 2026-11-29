@@ -22,6 +22,9 @@
     done: "Concluído",
   });
 
+  const GESTURE_PROMPT = "Levante um braço acima do ombro.";
+  const DONE_MESSAGE = "Calibração concluída.";
+
   const JOINT_LABELS = Object.freeze({
     LEFT_SHOULDER: "ombro esquerdo",
     LEFT_ELBOW: "cotovelo esquerdo",
@@ -97,6 +100,12 @@
     }
   }
 
+  function messageForStep(step, guidance) {
+    if (step === "done") return DONE_MESSAGE;
+    if (step === "gesture" && guidance && guidance.state === "ready") return GESTURE_PROMPT;
+    return messageFor(guidance);
+  }
+
   function streamWarning(guidance) {
     if (!guidance || guidance.stream !== "degraded") return "";
     return "A captura está lenta. O enquadramento pode oscilar.";
@@ -134,9 +143,10 @@
         visible,
         step,
         stepLabel: STEP_LABELS[step],
-        message: visible ? messageFor(guidance) : "",
+        message: visible ? messageForStep(step, guidance) : "",
         streamWarning: visible ? streamWarning(guidance) : "",
         holdProgress: visible ? holdProgress(guidance, helloGuidance) : 0,
+        canRepeat: visible && step === "done",
       };
     }
 
@@ -165,10 +175,11 @@
         notReadySince = null;
       }
 
-      if (step === "framing" && guidance.stable === true) {
-        step = "gesture";
-      }
-      if (step === "gesture" && hasArmRaised(frame.gestures)) {
+      const enteredGesture = step === "framing" && guidance.stable === true;
+      if (enteredGesture) step = "gesture";
+      // Gesture events on the same frame that first becomes stable stay at
+      // "gesture" so the person actually sees the raise-your-arm instruction.
+      if (step === "gesture" && !enteredGesture && hasArmRaised(frame.gestures)) {
         step = "done";
       }
 
@@ -183,9 +194,12 @@
     DEFAULT_STABLE_SECONDS,
     STEPS,
     STEP_LABELS,
+    GESTURE_PROMPT,
+    DONE_MESSAGE,
     JOINT_LABELS,
     DISPLAY_EDGES,
     messageFor,
+    messageForStep,
     displayEdge,
     streamWarning,
     holdProgress,

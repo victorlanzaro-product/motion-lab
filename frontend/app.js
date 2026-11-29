@@ -459,14 +459,17 @@ function recordConfidenceTimeline(message) {
 const calibration = Calibration.createSession();
 let calibrationHello = null;
 let calibrationOpen = true;
+let lastCalibrationFrame = null;
 
 function applyCalibrationHello(hello) {
   calibration.reset();
+  lastCalibrationFrame = null;
   calibrationHello = hello && hello.guidance && typeof hello.guidance === "object" ? hello.guidance : null;
   toggle("calibration-panel", false);
 }
 
 function updateCalibration(frame) {
+  lastCalibrationFrame = frame;
   if (!frame.guidance) {
     toggle("calibration-panel", false);
     return;
@@ -489,7 +492,10 @@ function updateCalibration(frame) {
   const fraction = view.holdProgress;
   el("calibration-hold-fill").style.width = `${Math.round(fraction * 100)}%`;
   const bar = el("calibration-hold-bar");
+  bar.setAttribute("aria-valuemin", "0");
+  bar.setAttribute("aria-valuemax", "1");
   bar.setAttribute("aria-valuenow", String(fraction));
+  toggle("calibration-reset", view.canRepeat);
 }
 
 const calibrationToggle = el("calibration-toggle");
@@ -507,6 +513,14 @@ if (calibrationToggle) {
   });
 }
 syncCalibrationToggle();
+
+const calibrationReset = el("calibration-reset");
+if (calibrationReset) {
+  calibrationReset.addEventListener("click", () => {
+    calibration.reset();
+    if (lastCalibrationFrame) updateCalibration(lastCalibrationFrame);
+  });
+}
 
 function updateHealthPanel(message) {
   const view = HealthPanel.snapshot(message);
