@@ -571,14 +571,14 @@ class PipelineRunner:
 
             now = self._last_frame_timestamp
             if command == "action_arm":
+                if self.state != "live" or now is None:
+                    response = self._action_wire_status_locked(subscriber)
+                    response["error"] = "no_frame"
+                    subscriber.offer(response)
+                    return response
                 if self._action_owner is not None and self._action_owner is not subscriber:
                     response = self._action_wire_status_locked(subscriber)
                     response["error"] = "busy"
-                    subscriber.offer(response)
-                    return response
-                if now is None:
-                    response = self._action_wire_status_locked(subscriber)
-                    response["error"] = "no_frame"
                     subscriber.offer(response)
                     return response
                 self._action_owner = subscriber
@@ -597,6 +597,11 @@ class PipelineRunner:
                 self._disarm_actions_locked("user", notify_owner=True)
             elif command == "action_cancel":
                 outcomes = self.action_engine.cancel(now)
+                if not outcomes:
+                    response = self._action_wire_status_locked(subscriber)
+                    response["error"] = "nothing_pending"
+                    subscriber.offer(response)
+                    return response
                 self._publish_action_outcomes_locked(outcomes, subscriber)
                 self._publish_action_status_if_changed_locked()
             return self._action_wire_status_locked(subscriber)
@@ -897,7 +902,9 @@ class PipelineRunner:
         any other exception is not retried: the pose model file is not going
         to appear on its own between one attempt and the next.
         """
-        self.error = None
+        with self._lock:
+            self.error = None
+            self._last_frame_timestamp = None
         attempt = 0
         #: Every (re)open attempt's timestamp, regardless of how healthy the
         #: run in between looked -- `attempt` alone resets on a healthy
@@ -925,6 +932,8 @@ class PipelineRunner:
                     self._accept_record_starts = False
                     self.state = "failed"
                     self.error = str(exc)
+                    if self.config.actions_enabled:
+                        self._disarm_actions_locked("reconnect", notify_owner=True)
                 self._close_recorder(error=self.error)
                 self._broadcast(error_message(self.error))
                 break
@@ -955,6 +964,9 @@ class PipelineRunner:
                             f"{self.config.flap_window_seconds:.0f}s — giving up instead "
                             "of retrying forever)"
                         )
+                    with self._lock:
+                        if self.config.actions_enabled:
+                            self._disarm_actions_locked("reconnect", notify_owner=True)
                     self._close_recorder(error=self.error)
                     self._broadcast(error_message(self.error))
                     break
@@ -962,6 +974,7 @@ class PipelineRunner:
                     self.state = "recovering"
                     if self.config.actions_enabled:
                         self._disarm_actions_locked("reconnect", notify_owner=True)
+                    self._last_frame_timestamp = None
                 self._close_recorder(error=self.error)
                 self._broadcast(status_message("recovering", self.error))
                 delay = min(
@@ -980,6 +993,8 @@ class PipelineRunner:
                     self._accept_record_starts = False
                     self.state = "failed"
                     self.error = str(exc)
+                    if self.config.actions_enabled:
+                        self._disarm_actions_locked("reconnect", notify_owner=True)
                 self._close_recorder(error=self.error)
                 self._broadcast(error_message(self.error))
                 break
@@ -988,12 +1003,15 @@ class PipelineRunner:
                     self._accept_record_starts = False
                     self.state = "failed"
                     self.error = f"{type(exc).__name__}: {exc}"
+                    if self.config.actions_enabled:
+                        self._disarm_actions_locked("reconnect", notify_owner=True)
                 self._close_recorder(error=self.error)
                 self._broadcast(error_message(self.error))
                 break
 
         with self._lock:
             self._accept_record_starts = False
+            self._last_frame_timestamp = None
             self._thread = None
             # A client can connect during teardown, between the loop's last
             # idle check and this line; without the restart it would wait
