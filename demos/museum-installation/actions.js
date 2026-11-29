@@ -126,7 +126,7 @@ export function update(state, timestamp, gestures = [], guidance_state = 'ready'
   };
 
   if (next.last != null && timestamp - next.last > ACTION_DEFAULTS.max_gap) {
-    if (next.mode === 'pending' && next.pending) {
+    if (next.pending != null) {
       outcomes.push(outcome({
         outcome: 'cancelled',
         action: next.pending.action,
@@ -136,7 +136,7 @@ export function update(state, timestamp, gestures = [], guidance_state = 'ready'
       }));
       next.pending = null;
     }
-    if (next.mode === 'armed' || next.mode === 'pending' || next.mode === 'cooldown') {
+    if (next.mode === 'warming' || next.mode === 'armed' || next.mode === 'pending' || next.mode === 'cooldown') {
       next.mode = 'warming';
       next.warming_until = round3(timestamp + ACTION_DEFAULTS.warmup_seconds);
       next.cooldown_until = null;
@@ -171,7 +171,6 @@ export function update(state, timestamp, gestures = [], guidance_state = 'ready'
     next.cooldown_until = null;
   }
 
-  let startedPending = false;
   if (next.mode === 'pending' && next.pending) {
     if (guidance_state !== 'ready') {
       outcomes.push(outcome({
@@ -212,28 +211,20 @@ export function update(state, timestamp, gestures = [], guidance_state = 'ready'
     const mapped = ACTION_MAPPING[gesture] ?? null;
     if (mapped == null) {
       outcomes.push(outcome({ outcome: 'ignored', action: null, gesture, reason: 'unmapped', timestamp }));
-      continue;
-    }
-    if (next.mode === 'armed' && next.pending == null && !startedPending) {
-      if (guidance_state !== 'ready') {
-        outcomes.push(outcome({ outcome: 'ignored', action: mapped, gesture, reason: 'not_ready', timestamp }));
-        continue;
-      }
-      if (stream === 'degraded') {
-        outcomes.push(outcome({ outcome: 'ignored', action: mapped, gesture, reason: 'degraded', timestamp }));
-        continue;
-      }
+    } else if (guidance_state !== 'ready') {
+      outcomes.push(outcome({ outcome: 'ignored', action: mapped, gesture, reason: 'not_ready', timestamp }));
+    } else if (stream !== 'ok') {
+      outcomes.push(outcome({ outcome: 'ignored', action: mapped, gesture, reason: 'degraded', timestamp }));
+    } else if (next.mode !== 'armed') {
+      outcomes.push(outcome({ outcome: 'ignored', action: mapped, gesture, reason: next.mode, timestamp }));
+    } else {
       next.mode = 'pending';
       next.pending = {
         action: mapped,
         gesture,
         commit_at: round3(timestamp + ACTION_DEFAULTS.pending_seconds),
       };
-      startedPending = true;
-      continue;
     }
-    const reason = next.mode === 'armed' ? 'pending' : next.mode;
-    outcomes.push(outcome({ outcome: 'ignored', action: mapped, gesture, reason, timestamp }));
   }
 
   next.last = timestamp;

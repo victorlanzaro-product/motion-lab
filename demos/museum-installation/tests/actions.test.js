@@ -188,6 +188,29 @@ test('DOM wiring: arm, tick, commit, cancel, off-frame, cooldown, disarm', () =>
   assert.equal(demo.getState().last_reason, 'user');
 });
 
+test('not_ready and degraded take precedence over mode as ignore reasons', () => {
+  const warming = arm(createActionsState(), 0);
+  assert.equal(last(update(warming, 0, ['arm_raised'], null, 'ok').log).reason, 'not_ready');
+  assert.equal(last(update(warming, 0, ['arm_raised'], 'ready', 'degraded').log).reason, 'degraded');
+  assert.equal(last(emit(warming, ['arm_raised']).log).reason, 'warming');
+
+  const disarmed = createActionsState();
+  assert.equal(last(update(disarmed, 0, ['arm_raised'], null, 'ok').log).reason, 'not_ready');
+  assert.equal(last(update(disarmed, 0, ['arm_raised'], 'ready', 'degraded').log).reason, 'degraded');
+
+  const cooling = advance(emit(armAndWarm(), ['arm_raised']), ACTION_DEFAULTS.pending_seconds);
+  assert.equal(cooling.mode, 'cooldown');
+  assert.equal(last(update(cooling, cooling.now, ['arm_raised'], null, 'ok').log).reason, 'not_ready');
+  assert.equal(last(update(cooling, cooling.now, ['arm_raised'], 'ready', 'degraded').log).reason, 'degraded');
+  assert.equal(last(emit(cooling, ['arm_raised']).log).reason, 'cooldown');
+});
+
+test('gap while warming restarts warmup and does not skip to armed', () => {
+  const jumped = update(arm(createActionsState(), 0), 1.0, []);
+  assert.equal(jumped.mode, 'warming');
+  assert.equal(jumped.warming_until, 2.0);
+});
+
 test('page labels the actions scene as synthetic and loads only local modules', () => {
   assert.match(html, /SIMULAÇÃO/);
   assert.match(html, /não valida reconhecimento/i);
