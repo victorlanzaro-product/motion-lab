@@ -26,6 +26,7 @@ armazenado — apenas landmarks temporários, dados de treino e o modelo treinad
 | 14 | ML temporal v2, gravação de wave e inferência ao vivo | Implementado; gravações reais de wave e LOSO pendentes |
 | 19 | Calibração guiada (enquadramento + gesto por sinais locais) | ✅ pronto (checkpoint com câmera pendente) |
 | 20 | Ações locais por gesto (desligadas por padrão) | Implementado offline; checkpoint com câmera pendente antes de ligar |
+| 21 | E2E no navegador, gravação guiada do dataset, benchmark ao vivo | Implementado; gravação real e benchmark com câmera pendentes |
 
 ## Setup
 
@@ -166,6 +167,41 @@ segundo MediaPipe (Face Landmarker), e nunca é dependência de pose/gestos/ML.
 Regra de acoplamento: cada camada recebe o **dado** da anterior, nunca o handle dela.
 `CameraEngine` entrega `Frame`, não um `cv2.VideoCapture` — por isso trocar webcam por
 arquivo de vídeo não toca em nada do lado da visão.
+
+### Decisões do Sprint 21: rede de segurança no navegador, gravação guiada e medir antes de otimizar
+
+1. **E2E no navegador** (`tests/e2e/`). O Playwright/Chromium sobe o app real
+   com câmera e pose falsas e cobre:
+   - carga sem erro de console;
+   - textos e etapas da calibração;
+   - ações com duas abas;
+   - layout em 1440x900, 1280x720 e 390x844.
+
+   Rodar: `uv sync --group e2e && uv run playwright install chromium &&
+   uv run pytest -m e2e`. O `pytest` padrão pula esses testes, para o gate
+   offline continuar offline. A suíte nasceu porque um crash de carga
+   (`canvas` usado antes de declarado) passou em todos os testes de unidade.
+2. **Esc com o botão em foco.** O `Esc` agora cancela ou desarma mesmo logo
+   depois de clicar em "Armar". A proteção contra digitação vale só para campos
+   editáveis.
+3. **Gravação guiada do dataset real** (`scripts/record_session.py`), para os
+   checkpoints de S13/S14.
+   - O plano de tomadas é reproduzível (`--seed`) e varia distância, luz e
+     braço. O `wave` só entra com `--model-schema 2` no servidor.
+   - O script é o dono da gravação pelo WebSocket e não guarda pixel nenhum.
+   - No fim, confere a cobertura (mínimo de 2 sessões por classe) e treina com
+     validação por sessão (LOSO).
+4. **Desempenho: inconclusivo até medir com pessoa.** Nos frames sintéticos
+   ninguém foi detectado, e o modelo de pose fica barato sem pessoa (15 ms
+   contra 30 ms no p95 ao vivo). Por isso nenhuma otimização foi adotada.
+   - `scripts/bench_pipeline.py --camera 1 --seconds 10 --out <json>` mede com
+     frames só em memória.
+   - Uma configuração com detecção abaixo de 80% não recebe número.
+5. **Câmera neste Mac.** O índice 0 é o iPhone (Continuity) e dá quadro preto;
+   a FaceTime HD é o `--camera 1`.
+
+**Pendente (Victor, câmera):** sessão de gravação S13/S14, benchmark ao vivo e
+o roteiro `docs/sprints/19-20-roteiro-camera.md`.
 
 ### Decisões do Sprint 20 — Ações por gesto: desligadas por padrão, armadas só por clique
 

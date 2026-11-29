@@ -8,6 +8,7 @@ const vm = require("node:vm");
 
 const frontend = __dirname;
 const html = fs.readFileSync(path.join(frontend, "index.html"), "utf8");
+const appSource = fs.readFileSync(path.join(frontend, "app.js"), "utf8");
 const scripts = Array.from(html.matchAll(/<script\s+src="([^"]+)"\s*><\/script>/g), (match) => match[1]);
 
 function makeCanvasContext() {
@@ -132,4 +133,17 @@ test("index.html script bundle loads and app.js opens its WebSocket", () => {
   const { sockets } = loadFrontend();
   assert.equal(sockets.length, 1);
   assert.equal(sockets[0].url, "ws://localhost:8001/ws");
+});
+
+test("Escape typing guard ignores editable fields but not buttons", () => {
+  const definition = appSource.match(/function typingTarget\(target\) \{[\s\S]*?\n\}/);
+  assert.ok(definition, "typingTarget should remain a pure predicate in app.js");
+  const typingTarget = vm.runInNewContext(`(${definition[0]})`);
+
+  assert.equal(typingTarget({ tagName: "INPUT" }), true);
+  assert.equal(typingTarget({ tagName: "TEXTAREA" }), true);
+  assert.equal(typingTarget({ tagName: "SELECT" }), true);
+  assert.equal(typingTarget({ tagName: "DIV", isContentEditable: true }), true);
+  assert.equal(typingTarget({ tagName: "BUTTON" }), false);
+  assert.equal(typingTarget({ tagName: "DIV", isContentEditable: false }), false);
 });

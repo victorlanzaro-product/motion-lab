@@ -17,6 +17,7 @@ web = ["fastapi>=0.115", "uvicorn[standard]>=0.30"]
 [dependency-groups]
 # httpx backs fastapi's TestClient, which drives the WebSocket tests without a browser.
 dev = ["pytest>=8.0", "httpx>=0.27"]
+e2e = ["pytest-playwright>=0.7"]
 
 [build-system]
 requires = ["hatchling"]
@@ -27,3 +28,5 @@ packages = ["backend"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not e2e'"
+markers = ["e2e: browser end-to-end tests (requires Playwright Chromium)"]

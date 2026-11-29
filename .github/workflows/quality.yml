@@ -14,6 +14,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  e2e:
+    name: browser e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the exact tested commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install project, browser test dependencies, and Chromium
+        run: |
+          uv sync --locked --all-extras --group dev --group e2e
+          uv run playwright install --with-deps chromium
+
+      - name: Run browser end-to-end tests
+        run: uv run pytest -m e2e --basetemp artifacts/e2e/tmp
+
+      - name: Upload browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-studio-e2e-screenshots-${{ github.event.pull_request.head.sha || github.sha }}
+          path: artifacts/e2e/tmp/
+          if-no-files-found: warn
+          retention-days: 14
+
   quality:
     name: quality
     runs-on: ubuntu-latest

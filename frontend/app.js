@@ -1157,7 +1157,10 @@ const TOGGLES = {
 };
 
 function typingTarget(target) {
-  return ["INPUT", "SELECT", "TEXTAREA", "BUTTON"].includes(target.tagName);
+  return (
+    ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName) ||
+    target.isContentEditable === true
+  );
 }
 
 for (const [name, control] of Object.entries(TOGGLES)) {
