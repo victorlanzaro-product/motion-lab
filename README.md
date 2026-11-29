@@ -25,6 +25,7 @@ armazenado — apenas landmarks temporários, dados de treino e o modelo treinad
 | 13 | Cobertura do dataset e validação por sessão | Em validação com dataset real pendente |
 | 14 | ML temporal v2, gravação de wave e inferência ao vivo | Implementado; gravações reais de wave e LOSO pendentes |
 | 19 | Calibração guiada (enquadramento + gesto por sinais locais) | ✅ pronto (checkpoint com câmera pendente) |
+| 20 | Ações locais por gesto (desligadas por padrão) | Implementado offline; checkpoint com câmera pendente antes de ligar |
 
 ## Setup
 
@@ -165,6 +166,45 @@ segundo MediaPipe (Face Landmarker), e nunca é dependência de pose/gestos/ML.
 Regra de acoplamento: cada camada recebe o **dado** da anterior, nunca o handle dela.
 `CameraEngine` entrega `Frame`, não um `cv2.VideoCapture` — por isso trocar webcam por
 arquivo de vídeo não toca em nada do lado da visão.
+
+### Decisões do Sprint 20 — Ações por gesto: desligadas por padrão, armadas só por clique
+
+Spec: `docs/sprints/20-acoes.md`. Contrato: `docs/sprints/20-actions.contract.json`.
+
+1. **Desligado por padrão** (`WebConfig.actions_enabled=False`). Os testes
+   sintéticos provam a lógica de segurança, mas não provam o reconhecimento.
+   Para ligar, é preciso o checkpoint com câmera.
+2. **Só ações de interface, reversíveis e numa allowlist**: `mark`,
+   `toggle_freeze` e `toggle_panel`. Não há atalho do SO, rede, gravação nem
+   `wave`.
+3. **Armar só por clique**, nunca por gesto. A aba que arma é a dona (mesmo lock
+   do recorder no S12); as outras abas veem o estado, mas não comandam.
+4. **Toda ação passa por uma janela de cancelamento de 0,8 s.** O cancelamento
+   acontece por botão, `Esc`, perda do `ready` da calibração (S19), stream
+   degradado, lacuna de frames ou desarme. Depois de cada ação vem um cooldown
+   de 2 s. A sessão armada expira em 60 s sem uso.
+5. **O servidor decide e o navegador executa.** O motor (`backend/actions/engine.py`)
+   é puro e usa o relógio do frame. O `action_event` vai só para a aba dona, e
+   os `ignored` nunca vão para o wire.
+6. **A segurança depende de eventos de borda.** Se um detector emitisse o mesmo
+   gesto a cada frame, só o cooldown limitaria a repetição
+   (`sustained_repeat_past_cooldown` no catálogo). O `GestureEngine` emite
+   borda, desde o Sprint 06.
+7. **Esc**: uma contagem regressiva de gravação tem prioridade sobre as ações.
+   O aviso "AÇÕES ARMADAS" aparece em todas as abas. O efeito só roda na aba
+   dona, numa checagem em duas camadas (servidor e navegador).
+9. **Armar exige câmera ao vivo e um frame da sessão atual** (senão vem
+   `no_frame`). Uma lacuna de frames reinicia o aquecimento, inclusive durante
+   o próprio aquecimento. A câmera em `recovering` ou `failed` desarma. Isso
+   fecha um caminho, achado na revisão, em que um arme com timestamp velho
+   pulava o warm-up.
+8. **Avaliação offline**: `uv run python scripts/simulate_actions.py` roda os 27
+   cenários de `tests/fixtures/actions/scenarios.json` e falha se houver
+   disparo inesperado ou disparo esperado que não aconteceu.
+
+**Checkpoint humano pendente (Victor, câmera):** fazer uma sessão roteirizada com
+gestos intencionais e controles negativos, medindo commits corretos, falsos
+disparos e cancelamentos.
 
 ### Decisões do Sprint 19 — Calibração guiada: o servidor decide, o navegador só traduz
 

@@ -55,10 +55,14 @@ const COLORS = {
   faceHighlight: "#ff7fa3",
 };
 
+const el = (id) => document.getElementById(id);
+const canvas = el("view");
+const ctx = canvas.getContext("2d");
+
 const state = {
   config: null,
-  pending: null,
-  drawing: false,
+  viewWidth: canvas?.width || 640,
+  viewHeight: canvas?.height || 360,
   socket: null,
   retries: 0,
   streaming: false,
@@ -76,11 +80,8 @@ const state = {
   coverageView: null,
   coverageFetchWarning: null,
   recordLabels: [],
+  frozen: false,
 };
-
-const el = (id) => document.getElementById(id);
-const canvas = el("view");
-const ctx = canvas.getContext("2d");
 
 // --- connection --------------------------------------------------------
 
@@ -93,6 +94,11 @@ function connect() {
     state.retries = 0;
     confidenceTimeline.clear();
     calibration.reset();
+    actions.reset();
+    paintActions(actions.snapshot());
+    state.frozen = false;
+    frameRenderer.setPaused(false);
+    paintFrozenBanner();
     // Not "ao vivo" yet: opening the webcam and loading the pose model takes a
     // few seconds on the first connection, and a green dot over a black canvas
     // reads as a broken app.
@@ -132,6 +138,17 @@ function handle(message) {
     applyRecordLabelsFromHello(message);
     renderRecorder();
     applyCalibrationHello(message);
+    applyActionsHello(message);
+    return;
+  }
+  if (message.type === "action_status") {
+    paintActions(actions.applyStatus(message));
+    return;
+  }
+  if (message.type === "action_event") {
+    const effect = actions.applyEvent(message);
+    executeActionEffect(effect);
+    paintActions(actions.snapshot());
     return;
   }
   if (message.type === "record_status") {
@@ -173,8 +190,11 @@ function handle(message) {
     recordFaceHistory(message);
     recordConfidenceTimeline(message);
     updateCalibration(message);
-    state.pending = message;
-    render();
+    paintActions(actions.applyFrame(message));
+    if (state.frozen) {
+      return;
+    }
+    frameRenderer.submit(message);
   }
 }
 
@@ -205,24 +225,6 @@ function flashToast(text) {
 
 // --- render loop -------------------------------------------------------
 
-async function render() {
-  if (state.drawing || !state.pending || !state.config) return;
-  const message = state.pending;
-  state.pending = null;
-  state.drawing = true;
-  try {
-    const bitmap = await createImageBitmap(toBlob(message.image.base64));
-    draw(message, bitmap);
-    bitmap.close();
-    updatePanel(message);
-  } catch (error) {
-    console.error("frame descartado:", error);
-  } finally {
-    state.drawing = false;
-    if (state.pending) requestAnimationFrame(render);
-  }
-}
-
 function toBlob(base64) {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -230,23 +232,37 @@ function toBlob(base64) {
   return new Blob([bytes], { type: "image/jpeg" });
 }
 
+const frameRenderer = RenderScheduler.createRenderScheduler({
+  decode: (message) => createImageBitmap(toBlob(message.image.base64)),
+  scheduleFrame: (callback) => requestAnimationFrame(callback),
+  draw: (message, bitmap) => {
+    draw(message, bitmap);
+    updatePanel(message);
+  },
+  onError: (error) => console.error("frame descartado:", error),
+});
+
 function draw(message, bitmap) {
-  if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
+  const backing = OverlayGeometry.backingSize(bitmap.width, bitmap.height, window.devicePixelRatio || 1);
+  state.viewWidth = bitmap.width;
+  state.viewHeight = bitmap.height;
+  if (canvas.width !== backing.width || canvas.height !== backing.height) {
+    canvas.width = backing.width;
+    canvas.height = backing.height;
   }
+  ctx.setTransform(backing.scale, 0, 0, backing.scale, 0, 0);
 
   if (state.video) {
     ctx.save();
     if (state.mirror) {
-      ctx.translate(canvas.width, 0);
+      ctx.translate(state.viewWidth, 0);
       ctx.scale(-1, 1);
     }
     ctx.drawImage(bitmap, 0, 0);
     ctx.restore();
   } else {
     ctx.fillStyle = COLORS.outline;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, state.viewWidth, state.viewHeight);
   }
 
   if (state.trail) drawTrail(message.trail);
@@ -265,12 +281,15 @@ function draw(message, bitmap) {
 }
 
 function point(x, y) {
-  const mx = state.mirror ? 1 - x : x;
-  return [mx * (canvas.width - 1), y * (canvas.height - 1)];
+  return OverlayGeometry.layoutPoint({ x, y }, state.viewWidth, state.viewHeight, state.mirror) || [0, 0];
+}
+
+function inFrame(landmark) {
+  return OverlayGeometry.isInFrame(landmark);
 }
 
 function reliable(landmark) {
-  return landmark && landmark.v >= state.config.visibility_threshold;
+  return OverlayGeometry.isVisible(landmark, state.config.visibility_threshold);
 }
 
 function drawBones(landmarks) {
@@ -293,7 +312,7 @@ function drawBones(landmarks) {
 function drawJoints(landmarks) {
   for (const index of state.config.arm_landmarks) {
     const landmark = landmarks[index];
-    if (!landmark) continue;
+    if (!inFrame(landmark)) continue;
     const [x, y] = point(landmark.x, landmark.y);
     ctx.beginPath();
     ctx.arc(x, y, 6, 0, Math.PI * 2);
@@ -304,7 +323,7 @@ function drawJoints(landmarks) {
     ctx.stroke();
     if (state.labels) {
       const name = state.config.landmark_names[index] || index;
-      label(`${name} ${landmark.v.toFixed(2)}`, x + 10, y - 8, COLORS.accent);
+      label(`${name} ${landmark.v.toFixed(2)}`, x + 10, y - 8, reliable(landmark) ? COLORS.accent : COLORS.weak);
     }
   }
 }
@@ -560,6 +579,126 @@ if (calibrationReset) {
     paintCalibration(calibration.snapshot());
   });
 }
+
+// Sprint 20 — local gesture actions. The browser only paints the status the
+// server sent and runs committed allowlisted effects. No pose math here.
+const actions = Actions.createActionsView();
+const actionsPaint = {
+  visible: null,
+  modeLabel: null,
+  statusLine: null,
+  error: null,
+  errorHidden: null,
+  armedBanner: null,
+  canArm: null,
+  canDisarm: null,
+  canCancel: null,
+  showControls: null,
+  markers: null,
+  frozen: null,
+};
+
+function applyActionsHello(hello) {
+  paintActions(actions.applyHello(hello));
+}
+
+function paintFrozenBanner() {
+  if (actionsPaint.frozen === state.frozen) return;
+  toggle("frozen-banner", state.frozen);
+  actionsPaint.frozen = state.frozen;
+}
+
+function paintActions(view) {
+  if (!view || !view.visible) {
+    if (actionsPaint.visible !== false) {
+      toggle("actions-panel", false);
+      toggle("armed-banner", false);
+      actionsPaint.visible = false;
+      actionsPaint.armedBanner = "";
+    }
+    return;
+  }
+  if (actionsPaint.visible !== true) {
+    toggle("actions-panel", true);
+    actionsPaint.visible = true;
+  }
+  if (actionsPaint.modeLabel !== view.modeLabel) {
+    el("actions-mode").textContent = view.modeLabel;
+    actionsPaint.modeLabel = view.modeLabel;
+  }
+  if (actionsPaint.statusLine !== view.statusLine) {
+    el("actions-status").textContent = view.statusLine;
+    actionsPaint.statusLine = view.statusLine;
+  }
+  const errorHidden = !view.error;
+  if (actionsPaint.error !== view.error) {
+    el("actions-error").textContent = view.error;
+    actionsPaint.error = view.error;
+  }
+  if (actionsPaint.errorHidden !== errorHidden) {
+    el("actions-error").classList.toggle("hidden", errorHidden);
+    actionsPaint.errorHidden = errorHidden;
+  }
+  if (actionsPaint.armedBanner !== view.armedBanner) {
+    toggle("armed-banner", Boolean(view.armedBanner));
+    el("armed-banner-text").textContent = view.armedBanner;
+    actionsPaint.armedBanner = view.armedBanner;
+  }
+  if (actionsPaint.showControls !== view.showControls) {
+    el("actions-buttons").classList.toggle("hidden", !view.showControls);
+    el("actions-esc-hint").classList.toggle("hidden", !view.showControls);
+    actionsPaint.showControls = view.showControls;
+  }
+  if (actionsPaint.canArm !== view.canArm) {
+    el("action-arm").disabled = !view.canArm;
+    actionsPaint.canArm = view.canArm;
+  }
+  if (actionsPaint.canDisarm !== view.canDisarm) {
+    el("action-disarm").disabled = !view.canDisarm;
+    actionsPaint.canDisarm = view.canDisarm;
+  }
+  if (actionsPaint.canCancel !== view.canCancel) {
+    toggle("action-cancel", view.canCancel);
+    el("action-cancel").disabled = !view.canCancel;
+    actionsPaint.canCancel = view.canCancel;
+  }
+  const markersKey = view.markers.join("\n");
+  if (actionsPaint.markers !== markersKey) {
+    const list = el("actions-markers");
+    list.replaceChildren();
+    for (const text of view.markers) {
+      const item = document.createElement("li");
+      item.textContent = text;
+      list.appendChild(item);
+    }
+    actionsPaint.markers = markersKey;
+  }
+}
+
+function sendActionCommand(type) {
+  if (!state.socket || state.socket.readyState !== WebSocket.OPEN) return;
+  state.socket.send(JSON.stringify({ type }));
+}
+
+function executeActionEffect(effect) {
+  const view = actions.snapshot();
+  if (!effect || !view.visible || !view.owner) return;
+  if (effect.action === "toggle_freeze") {
+    state.frozen = !state.frozen;
+    frameRenderer.setPaused(state.frozen);
+    paintFrozenBanner();
+    return;
+  }
+  if (effect.action === "toggle_panel") {
+    calibrationOpen = !calibrationOpen;
+    syncCalibrationToggle();
+  }
+}
+
+el("action-arm").addEventListener("click", () => sendActionCommand("action_arm"));
+el("action-disarm").addEventListener("click", () => sendActionCommand("action_disarm"));
+el("action-cancel").addEventListener("click", () => sendActionCommand("action_cancel"));
+paintFrozenBanner();
 
 function updateHealthPanel(message) {
   const view = HealthPanel.snapshot(message);
@@ -1500,9 +1639,19 @@ document.addEventListener("keydown", (event) => {
   }
   if (event.key === "Escape") {
     const view = recorder.snapshot();
-    if (!view.cancelCountdownEnabled) return;
-    event.preventDefault();
-    cancelRecorderCountdown();
+    const priority = Actions.escapePriority({
+      recorderCancellable: view.cancelCountdownEnabled,
+      actionIntent: Actions.keyIntent("Escape", actions.snapshot()),
+    });
+    if (priority === "recorder") {
+      event.preventDefault();
+      cancelRecorderCountdown();
+      return;
+    }
+    if (priority) {
+      event.preventDefault();
+      sendActionCommand(priority);
+    }
   }
 });
 

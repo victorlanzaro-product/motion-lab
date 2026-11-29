@@ -103,6 +103,7 @@ from backend.web.payload import (
 from backend.web.origin import normalize_origin
 from backend.web.guidance import GuidanceConfig, GuidanceTracker
 from backend.web.recorder import Recorder
+from backend.actions import ActionConfig, ActionEngine
 
 #: Wire names for the two arms, in the order the payload uses them.
 SIDES: dict[str, Side] = {"left": Side.LEFT, "right": Side.RIGHT}
@@ -121,6 +122,10 @@ class WebConfig:
     motion: MotionConfig = field(default_factory=MotionConfig)
     gesture: GestureConfig = field(default_factory=GestureConfig)
     guidance: GuidanceConfig = field(default_factory=GuidanceConfig)
+    #: Local interface actions are opt-in until real-camera false triggers are
+    #: understood (Sprint 20 checkpoint).
+    actions_enabled: bool = False
+    actions: ActionConfig = field(default_factory=ActionConfig)
     #: Path to a trained Sprint 08 model. Optional on purpose: the whole
     #: pipeline (pose, motion, rule-based gestures) works with no model at
     #: all — Live ML is a signal riding on top, never a dependency.
@@ -455,6 +460,10 @@ class PipelineRunner:
             self.config.dataset_path,
             allowed_labels=self.config.record_labels,
         )
+        self.action_engine = ActionEngine(self.config.actions)
+        self._action_owner: Optional[Subscriber] = None
+        self._last_frame_timestamp: Optional[float] = None
+        self._last_action_signature: Optional[tuple[Any, ...]] = None
 
         self.state = "idle"  # idle | starting | live | failed
         self.error: Optional[str] = None
@@ -544,6 +553,118 @@ class PipelineRunner:
             # cannot leave an open CSV session behind.
             if self.recorder.owner_disconnected(subscriber):
                 self._owner_disconnected_session = self.recorder.status()["session_id"]
+            if self.config.actions_enabled and self._action_owner is subscriber:
+                self._disarm_actions_locked("owner_left", notify_owner=False)
+
+    def action_snapshot_for(self, subscriber: Subscriber) -> dict[str, Any]:
+        with self._lock:
+            return self._action_wire_status_locked(subscriber)
+
+    def action_command(self, command: str, subscriber: Subscriber) -> dict[str, Any]:
+        """Apply one owner-scoped action command on the event loop under _lock."""
+        with self._lock:
+            if not self.config.actions_enabled:
+                response = self._action_wire_status_locked(subscriber)
+                response["error"] = "disabled"
+                subscriber.offer(response)
+                return response
+
+            now = self._last_frame_timestamp
+            if command == "action_arm":
+                if self.state != "live" or now is None:
+                    response = self._action_wire_status_locked(subscriber)
+                    response["error"] = "no_frame"
+                    subscriber.offer(response)
+                    return response
+                if self._action_owner is not None and self._action_owner is not subscriber:
+                    response = self._action_wire_status_locked(subscriber)
+                    response["error"] = "busy"
+                    subscriber.offer(response)
+                    return response
+                self._action_owner = subscriber
+                self.action_engine.arm(now)
+                self._publish_action_status_if_changed_locked()
+                return self._action_wire_status_locked(subscriber)
+
+            if self._action_owner is not subscriber:
+                response = self._action_wire_status_locked(subscriber)
+                response["error"] = "not_owner"
+                subscriber.offer(response)
+                return response
+            # An owner can only exist after an arm command with a frame.
+            assert now is not None
+            if command == "action_disarm":
+                self._disarm_actions_locked("user", notify_owner=True)
+            elif command == "action_cancel":
+                outcomes = self.action_engine.cancel(now)
+                if not outcomes:
+                    response = self._action_wire_status_locked(subscriber)
+                    response["error"] = "nothing_pending"
+                    subscriber.offer(response)
+                    return response
+                self._publish_action_outcomes_locked(outcomes, subscriber)
+                self._publish_action_status_if_changed_locked()
+            return self._action_wire_status_locked(subscriber)
+
+    def _action_status_locked(self) -> dict[str, Any]:
+        status = self.action_engine.status()
+        status["enabled"] = self.config.actions_enabled
+        return status
+
+    def _action_wire_status_locked(self, subscriber: Subscriber) -> dict[str, Any]:
+        status = self._action_status_locked()
+        status["owner"] = bool(self._action_owner is subscriber)
+        status["error"] = None
+        return status
+
+    def _publish_action_status_if_changed_locked(self) -> None:
+        status = self._action_status_locked()
+        signature = (status["mode"], status["pending"], status["last_reason"])
+        if signature == self._last_action_signature:
+            return
+        self._last_action_signature = signature
+        for subscriber in self._subscribers:
+            subscriber.offer(self._action_wire_status_locked(subscriber))
+
+    def _publish_action_outcomes_locked(
+        self, outcomes: list[dict[str, Any]], owner: Optional[Subscriber]
+    ) -> None:
+        if owner is None:
+            return
+        for outcome in outcomes:
+            if outcome.get("outcome") in {"committed", "cancelled"}:
+                owner.offer(outcome)
+
+    def _disarm_actions_locked(self, reason: str, *, notify_owner: bool) -> None:
+        owner = self._action_owner
+        now = self._last_frame_timestamp
+        if now is None or owner is None:
+            return
+        outcomes = self.action_engine.disarm(now, reason)
+        if notify_owner:
+            self._publish_action_outcomes_locked(outcomes, owner)
+        self._action_owner = None
+        self._publish_action_status_if_changed_locked()
+
+    def _update_actions_for_frame(
+        self, timestamp: float, gestures: list[Any], guidance: dict[str, Any]
+    ) -> None:
+        """Update on pipeline thread, serialized with event-loop commands."""
+        if not self.config.actions_enabled:
+            return
+        with self._lock:
+            self._last_frame_timestamp = timestamp
+            owner = self._action_owner
+            outcomes = self.action_engine.update(
+                timestamp=timestamp,
+                gestures=[event.name for event in gestures],
+                guidance_state=guidance.get("state"),
+                stream=guidance.get("stream"),
+            )
+            self._publish_action_outcomes_locked(outcomes, owner)
+            if self.action_engine.mode == "disarmed":
+                self._action_owner = None
+            self._publish_action_status_if_changed_locked()
 
     def _clear_owner_disconnect_for_locked(self, session_id: Optional[str]) -> None:
         """Clear only the disconnect signal belonging to this finished session."""
@@ -781,7 +902,9 @@ class PipelineRunner:
         any other exception is not retried: the pose model file is not going
         to appear on its own between one attempt and the next.
         """
-        self.error = None
+        with self._lock:
+            self.error = None
+            self._last_frame_timestamp = None
         attempt = 0
         #: Every (re)open attempt's timestamp, regardless of how healthy the
         #: run in between looked -- `attempt` alone resets on a healthy
@@ -809,6 +932,8 @@ class PipelineRunner:
                     self._accept_record_starts = False
                     self.state = "failed"
                     self.error = str(exc)
+                    if self.config.actions_enabled:
+                        self._disarm_actions_locked("reconnect", notify_owner=True)
                 self._close_recorder(error=self.error)
                 self._broadcast(error_message(self.error))
                 break
@@ -839,11 +964,17 @@ class PipelineRunner:
                             f"{self.config.flap_window_seconds:.0f}s — giving up instead "
                             "of retrying forever)"
                         )
+                    with self._lock:
+                        if self.config.actions_enabled:
+                            self._disarm_actions_locked("reconnect", notify_owner=True)
                     self._close_recorder(error=self.error)
                     self._broadcast(error_message(self.error))
                     break
                 with self._lock:
                     self.state = "recovering"
+                    if self.config.actions_enabled:
+                        self._disarm_actions_locked("reconnect", notify_owner=True)
+                    self._last_frame_timestamp = None
                 self._close_recorder(error=self.error)
                 self._broadcast(status_message("recovering", self.error))
                 delay = min(
@@ -862,6 +993,8 @@ class PipelineRunner:
                     self._accept_record_starts = False
                     self.state = "failed"
                     self.error = str(exc)
+                    if self.config.actions_enabled:
+                        self._disarm_actions_locked("reconnect", notify_owner=True)
                 self._close_recorder(error=self.error)
                 self._broadcast(error_message(self.error))
                 break
@@ -870,12 +1003,15 @@ class PipelineRunner:
                     self._accept_record_starts = False
                     self.state = "failed"
                     self.error = f"{type(exc).__name__}: {exc}"
+                    if self.config.actions_enabled:
+                        self._disarm_actions_locked("reconnect", notify_owner=True)
                 self._close_recorder(error=self.error)
                 self._broadcast(error_message(self.error))
                 break
 
         with self._lock:
             self._accept_record_starts = False
+            self._last_frame_timestamp = None
             self._thread = None
             # A client can connect during teardown, between the loop's last
             # idle check and this line; without the restart it would wait
@@ -1057,6 +1193,8 @@ class PipelineRunner:
                     # Filled immediately after the payload is constructed.
                     "total_ms": None,
                 }
+                guidance = guidance_tracker.update(snapshot, features, camera.fps)
+                self._update_actions_for_frame(snapshot.timestamp, fired, guidance)
                 message = frame_message(
                     snapshot=snapshot,
                     features=features,
@@ -1068,7 +1206,7 @@ class PipelineRunner:
                     ),
                     fps=camera.fps,
                     trails=trails,
-                    guidance=guidance_tracker.update(snapshot, features, camera.fps),
+                    guidance=guidance,
                     gestures=fired,
                     ml=prediction,
                     face=face_dict,

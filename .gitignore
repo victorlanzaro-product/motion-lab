@@ -34,3 +34,4 @@ models/*.task
 
 # macOS
 .DS_Store
+data/camera-checkpoint/

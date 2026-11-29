@@ -6,6 +6,8 @@ Todos os eventos e valores são sintéticos. A página não abre a câmera, não
 
 O protocolo anterior da Íris é um modelo sintético separado: usa confiança `≥ 0,80` e duração `≥ 1,0 s`. Esta UI implementa apenas pontuação sintética com limiar `0,72`, sem duração. A demo não invoca o script da Íris, e o protocolo não valida esta UI nem reconhecimento real.
 
+A segunda cena (“Cena de ações”) demonstra o modelo de segurança do Sprint 20 só com eventos sintéticos: Armar (nunca por gesto), aquecimento 1,0 s, gestos `arm_raised` / `arms_crossed` / `arms_open` / `wave`, pendente 0,8 s com Cancelar, espera 2,0 s, Desarmar e o interruptor “Fora do quadro” (`not_ready`). O relógio é o tick da página (passos de 0,1 s por baixo, para não fingir um gap de câmera). O log usa `committed` / `cancelled` / `ignored` e as reasons do contrato. **Isto não valida reconhecimento.**
+
 ## Abrir
 
 Abra `index.html` diretamente no navegador. Para navegadores que bloqueiam módulos ES em `file://`, execute um servidor somente local na pasta do repositório:
@@ -19,10 +21,10 @@ Acesse `http://127.0.0.1:8000/demos/museum-installation/`. Esse servidor é opci
 ## Testar
 
 ```sh
-node --test demos/museum-installation/tests/experience.test.js
+node --test demos/museum-installation/tests/
 ```
 
-Os testes verificam lógica e os controlos da UI por um DOM fake determinístico: gesto claro e abaixo do limiar, pausa após evento aceito, suspensão sem duplicação, retomada sem replay, novo evento somente após ação nova, reinício do estado e rejeição de pontuação inválida. O DOM fake cobre o wiring dos botões e a renderização de estado; não é um teste de navegador real ou leitor de tela.
+Os testes verificam lógica e os controlos da UI por um DOM fake determinístico: gesto claro e abaixo do limiar, pausa após evento aceito, suspensão sem duplicação, retomada sem replay, novo evento somente após ação nova, reinício do estado e rejeição de pontuação inválida. A cena de ações cobre commit, cancelamento, ignore em aquecimento, `wave` unmapped, cancelamento `not_ready`, ignore em cooldown e desarme. O DOM fake cobre o wiring dos botões e a renderização de estado; não é um teste de navegador real ou leitor de tela. O relógio dos testes é o mesmo tick simulado da página, nunca relógio de parede.
 
 ## Evidência visual
 
