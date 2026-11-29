@@ -58,11 +58,21 @@ def create_app(
     app = FastAPI(title="Motion Lab", version="0.5.0", lifespan=lifespan)
     app.state.runner = pipeline
 
+    experience_dir = pipeline.config.experience_dir
+    experience_index = experience_dir / "index.html"
     if frontend_dir.is_dir():
         app.mount("/static", StaticFiles(directory=frontend_dir), name="static")
+    if experience_dir.is_dir():
+        assets_dir = experience_dir / "assets"
+        if assets_dir.is_dir():
+            app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
 
     @app.get("/")
     async def index() -> FileResponse:
+        return FileResponse(experience_index if experience_index.is_file() else frontend_dir / "index.html")
+
+    @app.get("/studio")
+    async def studio() -> FileResponse:
         return FileResponse(frontend_dir / "index.html")
 
     @app.get("/favicon.ico", include_in_schema=False)

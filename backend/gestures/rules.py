@@ -41,3 +41,11 @@ def arms_open(features: FrameFeatures, threshold: float) -> Optional[bool]:
     if features.wrist_distance is None:
         return None
     return features.wrist_distance > threshold
+
+
+def both_arms_up(features: FrameFeatures) -> Optional[bool]:
+    """Both wrists are above their own shoulders in this frame."""
+    left, right = features.left_wrist_above_shoulder, features.right_wrist_above_shoulder
+    if left is None or right is None:
+        return None
+    return left and right
