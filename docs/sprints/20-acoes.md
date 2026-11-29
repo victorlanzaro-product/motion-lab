@@ -42,8 +42,9 @@ timestamp do frame.
 2. `update(timestamp, gestures, guidance_state, stream) -> list[outcome]` roda
    uma vez por frame. A ordem é esta:
    1. **Gap.** Se `timestamp - last > max_gap`: um `pending` é cancelado com
-      reason `gap`. Se o modo for `armed`, `pending` ou `cooldown`, volta para
-      `warming` com novo `warming_until`.
+      reason `gap`. Se o modo for `warming`, `armed`, `pending` ou `cooldown`,
+      volta para `warming` com novo `warming_until` (revisado: `warming` incluído
+      para que um arme com timestamp velho nunca pule o aquecimento).
    2. **Expiração.** Se `timestamp >= expires_at`: um `pending` é cancelado com
       reason `timeout` e o motor desarma com `last_reason="timeout"`.
    3. **Transições de tempo.** `warming` vira `armed` quando
@@ -82,6 +83,12 @@ timestamp do frame.
   - `action_disarm` e `action_cancel` só valem para o dono.
   - Se o dono desconectar, o motor desarma com `owner_left`.
   - Se a câmera entrar em `recovering`, o motor desarma com `reconnect`.
+  - Revisado: a câmera em `failed` também desarma com `reconnect`. `action_arm`
+    só é aceito com o pipeline `live` e com um frame desta sessão (senão vem
+    `error="no_frame"`). O timestamp do último frame zera ao iniciar, encerrar ou
+    entrar em `recovering`.
+  - Códigos de erro (`contract.errors`): `disabled`, `busy`, `no_frame`,
+    `not_owner` e `nothing_pending` (este quando um cancel não encontra pendente).
 - **Feature desligada:** qualquer comando `action_*` recebe
   `status_disabled_refusal`, e o motor nunca roda.
 - **Envio de `action_status`.** Vai para todos os assinantes, com `owner`
@@ -99,8 +106,10 @@ timestamp do frame.
   fora da allowlist são ignoradas.
 - Botões: Armar, Desarmar e Cancelar (este só aparece com `pending`). `Esc`
   cancela o pendente; sem pendente, desarma.
-- Indicador sempre visível quando não está em `disarmed`: "AÇÕES ARMADAS", no
-  mesmo espírito do "GRAVANDO" do S12.
+- Indicador "AÇÕES ARMADAS" visível em **todas** as abas quando o modo não é
+  `disarmed`, no mesmo espírito do "GRAVANDO" do S12. Nas abas que não são donas,
+  o texto indica que outra aba armou. O efeito só roda se a aba for a dona
+  (defesa em profundidade, além do filtro do servidor).
 - Contagem regressiva do pendente usando `commit_at` e o timestamp do último
   frame. Sem relógio de parede.
 - Nenhum texto fala em confiança ou porcentagem.
