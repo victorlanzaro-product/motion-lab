@@ -92,6 +92,7 @@ function connect() {
   socket.onopen = () => {
     state.retries = 0;
     confidenceTimeline.clear();
+    calibration.reset();
     // Not "ao vivo" yet: opening the webcam and loading the pose model takes a
     // few seconds on the first connection, and a green dot over a black canvas
     // reads as a broken app.
@@ -130,6 +131,7 @@ function handle(message) {
     );
     applyRecordLabelsFromHello(message);
     renderRecorder();
+    applyCalibrationHello(message);
     return;
   }
   if (message.type === "record_status") {
@@ -170,6 +172,7 @@ function handle(message) {
     // to keep the ~10s window accurate.
     recordFaceHistory(message);
     recordConfidenceTimeline(message);
+    updateCalibration(message);
     state.pending = message;
     render();
   }
@@ -449,6 +452,61 @@ function applyReportAvailable(available) {
 function recordConfidenceTimeline(message) {
   confidenceTimeline.push(message);
 }
+
+// Sprint 19 — calibration. The browser only forwards guidance/gestures/
+// timestamp from the frame and the hello.guidance hold duration. Distances
+// and joint visibility stay on the server.
+const calibration = Calibration.createSession();
+let calibrationHello = null;
+let calibrationOpen = true;
+
+function applyCalibrationHello(hello) {
+  calibration.reset();
+  calibrationHello = hello && hello.guidance && typeof hello.guidance === "object" ? hello.guidance : null;
+  toggle("calibration-panel", false);
+}
+
+function updateCalibration(frame) {
+  if (!frame.guidance) {
+    toggle("calibration-panel", false);
+    return;
+  }
+  const view = calibration.update(
+    {
+      guidance: frame.guidance,
+      gestures: frame.gestures,
+      timestamp: frame.timestamp,
+    },
+    calibrationHello,
+  );
+  toggle("calibration-panel", view.visible);
+  if (!view.visible) return;
+  el("calibration-message").textContent = view.message;
+  el("calibration-step").textContent = view.stepLabel;
+  const warning = el("calibration-warning");
+  warning.textContent = view.streamWarning;
+  warning.classList.toggle("hidden", !view.streamWarning);
+  const fraction = view.holdProgress;
+  el("calibration-hold-fill").style.width = `${Math.round(fraction * 100)}%`;
+  const bar = el("calibration-hold-bar");
+  bar.setAttribute("aria-valuenow", String(fraction));
+}
+
+const calibrationToggle = el("calibration-toggle");
+const calibrationBody = el("calibration-body");
+function syncCalibrationToggle() {
+  if (!calibrationToggle || !calibrationBody) return;
+  calibrationBody.classList.toggle("hidden", !calibrationOpen);
+  calibrationToggle.setAttribute("aria-expanded", String(calibrationOpen));
+  calibrationToggle.textContent = calibrationOpen ? "Ocultar calibração" : "Mostrar calibração";
+}
+if (calibrationToggle) {
+  calibrationToggle.addEventListener("click", () => {
+    calibrationOpen = !calibrationOpen;
+    syncCalibrationToggle();
+  });
+}
+syncCalibrationToggle();
 
 function updateHealthPanel(message) {
   const view = HealthPanel.snapshot(message);
