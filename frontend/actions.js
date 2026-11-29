@@ -81,6 +81,13 @@
     return null;
   }
 
+  // Recorder countdown is about to write samples — it wins over action Esc.
+  function escapePriority(input) {
+    const opts = input || {};
+    if (opts.recorderCancellable) return "recorder";
+    return opts.actionIntent || null;
+  }
+
   function createActionsView() {
     let helloActions = null;
     let status = null;
@@ -202,6 +209,7 @@
     REASON_TEXT,
     applyEvent,
     keyIntent,
+    escapePriority,
     markerText,
     createActionsView,
   };

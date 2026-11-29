@@ -1631,16 +1631,20 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   if (event.key === "Escape") {
-    const actionIntent = Actions.keyIntent("Escape", actions.snapshot());
-    if (actionIntent) {
+    const view = recorder.snapshot();
+    const priority = Actions.escapePriority({
+      recorderCancellable: view.cancelCountdownEnabled,
+      actionIntent: Actions.keyIntent("Escape", actions.snapshot()),
+    });
+    if (priority === "recorder") {
       event.preventDefault();
-      sendActionCommand(actionIntent);
+      cancelRecorderCountdown();
       return;
     }
-    const view = recorder.snapshot();
-    if (!view.cancelCountdownEnabled) return;
-    event.preventDefault();
-    cancelRecorderCountdown();
+    if (priority) {
+      event.preventDefault();
+      sendActionCommand(priority);
+    }
   }
 });
 
