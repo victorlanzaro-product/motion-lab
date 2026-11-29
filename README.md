@@ -24,6 +24,7 @@ armazenado — apenas landmarks temporários, dados de treino e o modelo treinad
 | 15 | Dashboard ao vivo | ✅ pronto (checkpoint com câmera pendente) |
 | 13 | Cobertura do dataset e validação por sessão | Em validação com dataset real pendente |
 | 14 | ML temporal v2, gravação de wave e inferência ao vivo | Implementado; gravações reais de wave e LOSO pendentes |
+| 19 | Calibração guiada (enquadramento + gesto por sinais locais) | ✅ pronto (checkpoint com câmera pendente) |
 
 ## Setup
 
@@ -164,6 +165,35 @@ segundo MediaPipe (Face Landmarker), e nunca é dependência de pose/gestos/ML.
 Regra de acoplamento: cada camada recebe o **dado** da anterior, nunca o handle dela.
 `CameraEngine` entrega `Frame`, não um `cv2.VideoCapture` — por isso trocar webcam por
 arquivo de vídeo não toca em nada do lado da visão.
+
+### Decisões do Sprint 19 — Calibração guiada: o servidor decide, o navegador só traduz
+
+Spec: `docs/sprints/19-calibracao.md`. Contrato compartilhado:
+`docs/sprints/19-calibration.contract.json` — os testes Python e Node leem o
+mesmo arquivo, então backend e frontend não conseguem divergir em silêncio.
+
+1. **`guidance` é calculado no servidor** (`backend/web/guidance.py`) e viaja em
+   todo `frame`. O navegador não mede distância nem visibilidade — mesma regra
+   do Sprint 05/15. Ele só escolhe o texto pt-BR e conduz as etapas.
+2. **Só sinais que já existiam**: pose detectada, as 6 juntas dos braços com
+   visibilidade, `shoulder_width` e fps. Nenhum frame, rosto ou malha é gravado.
+3. **Precedência fixa** `no_body` > `partial` (falta junta) > `too_far` > `too_close` > `partial` (borda) > `ready`. Perto demais vence a borda porque é a causa do corte.
+   Ausência de corpo é `no_body`, nunca `idle`: não detectar alguém não é
+   observar alguém parado.
+4. **Bordas cruas, espelhamento na tela.** `edges` vem em coordenadas da câmera
+   (como todo o payload). O frontend troca `left`/`right` ao exibir; o nome do
+   braço não é trocado — "punho esquerdo" é o punho esquerdo da pessoa.
+5. **Estável é tempo, não frames.** `ready_seconds` usa `timestamp` e zera com
+   lacuna > `max_gap`, como o `MotionTracker` (Sprint 04).
+6. **Limites de distância são heurísticas não calibradas** (`shoulder_width`
+   0.12–0.45). Serão ajustados depois do checkpoint com câmera.
+7. **Etapas no navegador**: enquadramento → gesto (`arm_raised`, evento do
+   servidor) → concluído; perder o `ready` por mais de 1 s volta ao
+   enquadramento; stream lento só avisa, não muda a etapa.
+
+**Checkpoint humano pendente (Victor, câmera):** verificar se as instruções levam
+a enquadramento + `arm_raised` sem ajuda; registrar conclusão, tempo, falhas e
+estados sem orientação útil. Nenhuma imagem é persistida.
 
 ### Decisões do Sprint 15: o dashboard só desenha o frame, nunca refaz o pipeline no navegador
 

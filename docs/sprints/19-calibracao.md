@@ -39,21 +39,28 @@ Regras (calculadas **no servidor**, em `backend/web/guidance.py`):
 2. **Precedência do `state`** (o primeiro que valer ganha):
    - `no_body`: `snapshot.detected` é falso. `missing_joints=[]`, `edges=[]`,
      `shoulder_width=null`.
-   - `partial`: alguma junta exigida está ausente ou tem `visibility <
-     visibility_threshold` (o mesmo de `WebConfig`), **ou** alguma junta presente
-     está fora de `[margin, 1 - margin]` em x ou y. `missing_joints` lista as
-     ausentes/pouco visíveis.
+   - `partial` (falta junta): alguma junta exigida está ausente ou tem
+     `visibility < visibility_threshold` (o mesmo de `WebConfig`), ou
+     `shoulder_width` é `null`. `missing_joints` lista as ausentes ou pouco
+     visíveis.
    - `too_far`: `shoulder_width < shoulder_width_min`.
-   - `too_close`: `shoulder_width > shoulder_width_max`.
+   - `too_close`: `shoulder_width > shoulder_width_max`. Pode vir com `edges`:
+     estar perto demais é o que corta o quadro, então essa regra vem antes da
+     regra de borda.
+   - `partial` (borda): alguma junta presente está fora de `[margin, 1 - margin]`
+     em x ou y. Nesse caso `missing_joints=[]`.
    - `ready`: nenhuma das anteriores.
+
+   *Revisado durante a sprint:* na versão inicial, junta na borda vinha antes de
+   `too_close`, o que contradizia o exemplo `too_close` do contrato. A
+   inconsistência foi apontada pelo Codex.
 3. **`edges`**: bordas **cruas, sem espelhamento** em que alguma junta presente
    (com qualquer visibilidade) passa de `margin`: `x < margin` → `left`,
    `x > 1 - margin` → `right`, `y < margin` → `top`, `y > 1 - margin` → `bottom`.
    Ordem fixa: `top`, `bottom`, `left`, `right`, sem duplicatas. Esse campo é
    preenchido em **qualquer** state com pose detectada, inclusive `too_close`.
 4. **`shoulder_width`**: `features.shoulder_width` arredondado com 3 casas, ou
-   `null`. Se for `null` com pose detectada e sem outra falha, o state é `partial`,
-   porque falta ombro.
+   `null`. Se for `null` com pose detectada, o state é `partial` (falta junta).
 5. **`ready_seconds`**: tempo **contínuo** em `ready`, medido pelo
    `snapshot.timestamp` e nunca contando frames (regra do S04). Zera ao sair de
    `ready` e também quando o intervalo entre frames passa de `max_gap`. Tem 2
