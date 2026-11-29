@@ -13,6 +13,7 @@
   const ALLOWED = new Set(ALLOWED_ACTIONS);
 
   const ARMED_BANNER = "AÇÕES ARMADAS";
+  const ARMED_BANNER_REMOTE = "AÇÕES ARMADAS em outra aba";
 
   const MODE_LABELS = Object.freeze({
     disarmed: "Desarmada",
@@ -23,8 +24,11 @@
   });
 
   const ERROR_TEXT = Object.freeze({
-    busy: "Outra aba já armou as ações.",
     disabled: "Ações desligadas neste servidor.",
+    busy: "Outra aba já armou as ações.",
+    no_frame: "Câmera ainda não está ao vivo.",
+    not_owner: "Só a aba que armou pode controlar.",
+    nothing_pending: "Nada pendente para cancelar.",
   });
 
   const REASON_TEXT = Object.freeze({
@@ -67,7 +71,8 @@
     return null;
   }
 
-  function applyEvent(event) {
+  function applyEvent(event, view) {
+    if (!view || !view.visible || !view.owner) return null;
     if (!event || typeof event !== "object") return null;
     if (event.outcome !== "committed") return null;
     if (!ALLOWED.has(event.action)) return null;
@@ -122,7 +127,7 @@
     }
 
     function applyIncomingEvent(event) {
-      const effect = applyEvent(event);
+      const effect = applyEvent(event, snapshot());
       if (effect && effect.action === "mark") {
         markers = markers.concat(markerText(effect.timestamp));
       }
@@ -155,7 +160,11 @@
       const canArm = visible && (mode === "disarmed" || owner) && errorCode !== "disabled";
       const canDisarm = visible && owner && mode !== "disarmed";
       const canCancel = visible && owner && mode === "pending" && Boolean(pending);
-      const armedBanner = visible && owner && mode !== "disarmed" ? ARMED_BANNER : "";
+      const showControls = visible && (owner || mode === "disarmed");
+      let armedBanner = "";
+      if (visible && mode !== "disarmed") {
+        armedBanner = owner ? ARMED_BANNER : ARMED_BANNER_REMOTE;
+      }
       const error = errorCode ? ERROR_TEXT[errorCode] || "" : "";
       const lastReason = lastReasonCode ? REASON_TEXT[lastReasonCode] || lastReasonCode : "";
       const modeLabel = MODE_LABELS[mode] || mode;
@@ -182,6 +191,7 @@
         canArm,
         canDisarm,
         canCancel,
+        showControls,
         pendingRemaining,
         error,
         lastReason,
@@ -204,6 +214,7 @@
   const Actions = {
     ALLOWED_ACTIONS,
     ARMED_BANNER,
+    ARMED_BANNER_REMOTE,
     MODE_LABELS,
     ERROR_TEXT,
     REASON_TEXT,

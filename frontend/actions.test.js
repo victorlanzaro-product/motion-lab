@@ -11,6 +11,7 @@ const {
   escapePriority,
   markerText,
   ARMED_BANNER,
+  ARMED_BANNER_REMOTE,
   MODE_LABELS,
   ERROR_TEXT,
   REASON_TEXT,
@@ -51,6 +52,8 @@ test("every contract example reduces without throwing", () => {
       assertClean(view.error);
       assertClean(view.lastReason);
     } else if (name.startsWith("event_")) {
+      session.applyHello(contract.examples.hello_actions_enabled);
+      session.applyStatus(contract.examples.status_warming);
       const effect = session.applyEvent(example);
       if (example.outcome === "committed" && ALLOWED_ACTIONS.includes(example.action)) {
         assert.deepEqual(effect, { action: example.action, timestamp: example.timestamp }, name);
@@ -74,7 +77,7 @@ test("hello.actions.enabled drives panel visibility", () => {
   assert.equal(view.visible, false);
 });
 
-test("armed banner is AÇÕES ARMADAS only for owner and non-disarmed modes", () => {
+test("armed banner is visible in every tab when mode is not disarmed", () => {
   const session = createActionsView();
   session.applyHello(contract.examples.hello_actions_enabled);
 
@@ -84,6 +87,7 @@ test("armed banner is AÇÕES ARMADAS only for owner and non-disarmed modes", ()
   view = session.applyStatus(contract.examples.status_warming);
   assert.equal(view.armedBanner, ARMED_BANNER);
   assert.equal(view.armedBanner, "AÇÕES ARMADAS");
+  assert.equal(view.showControls, true);
 
   view = session.applyStatus(contract.examples.status_pending);
   assert.equal(view.armedBanner, ARMED_BANNER);
@@ -92,7 +96,17 @@ test("armed banner is AÇÕES ARMADAS only for owner and non-disarmed modes", ()
   assert.equal(view.armedBanner, ARMED_BANNER);
 
   view = session.applyStatus({ ...contract.examples.status_warming, owner: false });
-  assert.equal(view.armedBanner, "");
+  assert.equal(view.armedBanner, ARMED_BANNER_REMOTE);
+  assert.equal(view.armedBanner, "AÇÕES ARMADAS em outra aba");
+  assert.equal(view.showControls, false);
+  assert.equal(view.canArm, false);
+  assert.equal(view.canDisarm, false);
+  assert.equal(view.canCancel, false);
+
+  view = session.applyStatus({ ...contract.examples.status_pending, owner: false });
+  assert.equal(view.armedBanner, ARMED_BANNER_REMOTE);
+  assert.equal(view.showControls, false);
+  assert.equal(view.canCancel, false);
 
   view = session.applyStatus(contract.examples.status_disarmed_timeout);
   assert.equal(view.armedBanner, "");
@@ -120,23 +134,31 @@ test("countdown uses frame timestamp, never wall clock", () => {
   assert.equal(view.pendingRemaining, 0, "non-numeric timestamp is ignored");
 });
 
-test("busy and disabled errors have PT-BR copy without banned words", () => {
+test("every contract error has PT-BR copy without banned words", () => {
+  assert.deepEqual(Object.keys(ERROR_TEXT).sort(), [...contract.errors].sort());
+  const expected = {
+    disabled: "Ações desligadas neste servidor.",
+    busy: "Outra aba já armou as ações.",
+    no_frame: "Câmera ainda não está ao vivo.",
+    not_owner: "Só a aba que armou pode controlar.",
+    nothing_pending: "Nada pendente para cancelar.",
+  };
   const session = createActionsView();
   session.applyHello(contract.examples.hello_actions_enabled);
-
-  let view = session.applyStatus({
-    ...contract.examples.status_disarmed,
-    error: "busy",
-  });
-  assert.equal(view.error, ERROR_TEXT.busy);
-  assert.ok(view.error.length > 0);
-  assertClean(view.error);
-
-  view = session.applyStatus(contract.examples.status_disabled_refusal);
-  assert.equal(view.error, ERROR_TEXT.disabled);
-  assert.equal(view.visible, false);
-  assert.equal(view.canArm, false);
-  assertClean(view.error);
+  for (const code of contract.errors) {
+    assert.equal(ERROR_TEXT[code], expected[code], code);
+    assertClean(ERROR_TEXT[code]);
+    const view = session.applyStatus({
+      ...contract.examples.status_disarmed,
+      error: code,
+    });
+    assert.equal(view.error, ERROR_TEXT[code], code);
+    assertClean(view.error);
+  }
+  const disabled = session.applyStatus(contract.examples.status_disabled_refusal);
+  assert.equal(disabled.error, ERROR_TEXT.disabled);
+  assert.equal(disabled.visible, false);
+  assert.equal(disabled.canArm, false);
 });
 
 test("last_reason from timeout status is shown", () => {
@@ -148,25 +170,34 @@ test("last_reason from timeout status is shown", () => {
   assertClean(view.lastReason);
 });
 
-test("effects only for committed allowlisted actions", () => {
-  assert.deepEqual(applyEvent(contract.examples.event_committed), {
+test("effects only for committed allowlisted actions when visible owner", () => {
+  const owner = { visible: true, owner: true };
+  assert.deepEqual(applyEvent(contract.examples.event_committed, owner), {
     action: "mark",
     timestamp: 12.8,
   });
-  assert.equal(applyEvent(contract.examples.event_cancelled_user), null);
-  assert.equal(applyEvent(contract.examples.event_ignored_unmapped), null);
-  assert.equal(applyEvent({ type: "action_event", outcome: "committed", action: "wave", timestamp: 1 }), null);
-  assert.equal(applyEvent({ outcome: "committed", action: "unknown", timestamp: 1 }), null);
-  assert.equal(applyEvent(null), null);
+  assert.equal(applyEvent(contract.examples.event_cancelled_user, owner), null);
+  assert.equal(applyEvent(contract.examples.event_ignored_unmapped, owner), null);
+  assert.equal(
+    applyEvent({ type: "action_event", outcome: "committed", action: "wave", timestamp: 1 }, owner),
+    null,
+  );
+  assert.equal(applyEvent({ outcome: "committed", action: "unknown", timestamp: 1 }, owner), null);
+  assert.equal(applyEvent(null, owner), null);
+  assert.equal(applyEvent(contract.examples.event_committed), null);
+  assert.equal(applyEvent(contract.examples.event_committed, { visible: false, owner: true }), null);
+  assert.equal(applyEvent(contract.examples.event_committed, { visible: true, owner: false }), null);
 
   for (const action of ALLOWED_ACTIONS) {
-    const effect = applyEvent({ outcome: "committed", action, timestamp: 3 });
+    const effect = applyEvent({ outcome: "committed", action, timestamp: 3 }, owner);
     assert.deepEqual(effect, { action, timestamp: 3 });
   }
 });
 
 test("committed mark appends a marker string; other effects do not", () => {
   const session = createActionsView();
+  session.applyHello(contract.examples.hello_actions_enabled);
+  session.applyStatus(contract.examples.status_warming);
   const effect = session.applyEvent(contract.examples.event_committed);
   assert.equal(effect.action, "mark");
   const view = session.snapshot();
@@ -174,6 +205,10 @@ test("committed mark appends a marker string; other effects do not", () => {
   assert.equal(view.markers[0], "Marcador em 12.8s");
 
   session.applyEvent({ outcome: "committed", action: "toggle_freeze", timestamp: 14 });
+  assert.equal(session.snapshot().markers.length, 1);
+
+  session.applyStatus({ ...contract.examples.status_warming, owner: false });
+  assert.equal(session.applyEvent(contract.examples.event_committed), null);
   assert.equal(session.snapshot().markers.length, 1);
 });
 
@@ -252,6 +287,7 @@ test("owner controls: arm, disarm, cancel", () => {
   assert.equal(view.canCancel, false);
   assert.equal(view.canDisarm, false);
   assert.equal(view.canArm, false);
+  assert.equal(view.showControls, false);
 });
 
 test("no copy mentions confiança or percent", () => {
@@ -271,6 +307,7 @@ test("no copy mentions confiança or percent", () => {
   for (const text of Object.values(ERROR_TEXT)) assertClean(text);
   for (const text of Object.values(REASON_TEXT)) assertClean(text);
   assertClean(ARMED_BANNER);
+  assertClean(ARMED_BANNER_REMOTE);
   assertClean(markerText(1.25));
 });
 
@@ -288,6 +325,7 @@ test("index.html wires labelled buttons, live status, markers, and banners", () 
   assert.match(html, /id="actions-markers"/);
   assert.match(html, /Marcadores/);
   assert.match(html, /id="armed-banner"/);
+  assert.match(html, /id="armed-banner-text"/);
   assert.match(html, /AÇÕES ARMADAS/);
   assert.match(html, /id="frozen-banner"/);
   assert.match(html, /Imagem congelada/);

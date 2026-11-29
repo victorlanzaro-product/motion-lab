@@ -595,6 +595,7 @@ const actionsPaint = {
   canArm: null,
   canDisarm: null,
   canCancel: null,
+  showControls: null,
   markers: null,
   frozen: null,
 };
@@ -642,7 +643,13 @@ function paintActions(view) {
   }
   if (actionsPaint.armedBanner !== view.armedBanner) {
     toggle("armed-banner", Boolean(view.armedBanner));
+    el("armed-banner-text").textContent = view.armedBanner;
     actionsPaint.armedBanner = view.armedBanner;
+  }
+  if (actionsPaint.showControls !== view.showControls) {
+    el("actions-buttons").classList.toggle("hidden", !view.showControls);
+    el("actions-esc-hint").classList.toggle("hidden", !view.showControls);
+    actionsPaint.showControls = view.showControls;
   }
   if (actionsPaint.canArm !== view.canArm) {
     el("action-arm").disabled = !view.canArm;
@@ -676,7 +683,8 @@ function sendActionCommand(type) {
 }
 
 function executeActionEffect(effect) {
-  if (!effect) return;
+  const view = actions.snapshot();
+  if (!effect || !view.visible || !view.owner) return;
   if (effect.action === "toggle_freeze") {
     state.frozen = !state.frozen;
     paintFrozenBanner();
