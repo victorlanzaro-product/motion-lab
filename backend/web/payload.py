@@ -18,7 +18,7 @@ JavaScript: the bone table is domain knowledge and belongs in one place.
 from __future__ import annotations
 
 import base64
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Sequence
 
 import cv2
 import numpy as np
@@ -26,11 +26,14 @@ import numpy as np
 from backend.features.face_features import FaceSignals
 from backend.features.face_motion import FaceMotionState
 from backend.features.features import FEATURE_NAMES, FrameFeatures
+from backend.features.hand_features import HandFrameFeatures
 from backend.features.velocity import MotionState, Trail
 from backend.web.guidance import GuidanceConfig
 from backend.actions import DEFAULT_MAPPING
 from backend.dataset.writer import DEFAULT_LABELS, V2_LABELS
 from backend.gestures.engine import GestureEvent
+from backend.gestures.hand_gestures import GESTURE_NAMES as HAND_GESTURE_NAMES
+from backend.gestures.hand_gestures import HandGestureEvent
 from backend.vision.face_landmarks import (
     FACE_CHAIN_GROUPS,
     FACE_MESH_CONTRACT_VERSION,
@@ -45,6 +48,7 @@ from backend.vision.landmarks import (
     Point,
     PoseSnapshot,
 )
+from backend.vision.hand_detector import HAND_CONNECTIONS, anatomical_side
 
 #: Four decimals of a normalized coordinate is 1/10000 of the frame — far under
 #: one pixel at any display size, and it keeps the JSON about a third smaller
@@ -205,7 +209,9 @@ def ml_payload(prediction: Optional[tuple[str, dict[str, float]]]) -> Optional[d
     }
 
 
-def gesture_payload(events: list[GestureEvent]) -> list[dict[str, Any]]:
+def gesture_payload(
+    events: Sequence[GestureEvent | HandGestureEvent],
+) -> list[dict[str, Any]]:
     """Gestures that fired on THIS frame — usually empty.
 
     `GestureEngine` is already edge-triggered, so this is never the "is it
@@ -217,6 +223,35 @@ def gesture_payload(events: list[GestureEvent]) -> list[dict[str, Any]]:
         {"name": event.name, "side": event.side, "frame_index": event.frame_index}
         for event in events
     ]
+
+
+def hands_payload(features: HandFrameFeatures | None) -> list[dict[str, Any]]:
+    """Raw unmirrored hand points plus scale-normalized interaction features."""
+    if features is None:
+        return []
+    payload = []
+    for hand in features.hands[:2]:
+        side = anatomical_side(hand.side)
+        if side is None:
+            continue
+        points = {
+            str(index): {
+                "x": _round(point.x, COORD_DIGITS),
+                "y": _round(point.y, COORD_DIGITS),
+            }
+            for index, point in hand.points.items()
+            if point is not None
+        }
+        payload.append(
+            {
+                "side": side,
+                "score": _round(hand.score, 3),
+                "points": points,
+                "pinch": _round(hand.pinch_distance),
+                "openness": _round(hand.openness),
+            }
+        )
+    return payload
 
 
 def face_payload(
@@ -287,6 +322,9 @@ def frame_message(
     trails: dict[str, Trail],
     guidance: dict[str, Any],
     gestures: Optional[list[GestureEvent]] = None,
+    hand_gestures: Optional[list[HandGestureEvent]] = None,
+    hands: Optional[HandFrameFeatures] = None,
+    hands_status: Optional[dict[str, Any]] = None,
     ml: Optional[tuple[str, dict[str, float]]] = None,
     face: Optional[dict[str, Any]] = None,
     rule_label: Optional[str] = None,
@@ -309,7 +347,8 @@ def frame_message(
         "timings": {
             name: _round(timing_values.get(name), 1)
             for name in (
-                "capture_ms", "pose_ms", "features_ms", "ml_ms", "face_ms", "total_ms"
+                "capture_ms", "pose_ms", "features_ms", "ml_ms", "face_ms", "hands_ms",
+                "total_ms",
             )
         },
         "health": {
@@ -326,7 +365,9 @@ def frame_message(
         "features": features_payload(features),
         "motion": motion_payload(motion),
         "trail": {name: trail_payload(trail) for name, trail in trails.items()},
-        "gestures": gesture_payload(gestures or []),
+        "gestures": gesture_payload((gestures or []) + (hand_gestures or [])),
+        "hands": hands_payload(hands),
+        "hands_status": hands_status or {"available": False, "reason": "disabled"},
         "ml": ml_payload(ml),
         # Falls back to "disabled" rather than `None`: an omitted `face` key
         # would look, to a client written before Sprint 11, exactly like a
@@ -354,6 +395,7 @@ def hello_message(
     record_labels: Optional[list[str] | tuple[str, ...]] = None,
     ml_classes: Optional[list[str]] = None,
     face_enabled: bool = False,
+    hands_enabled: bool = False,
     report_available: bool = False,
     guidance_config: GuidanceConfig | None = None,
     actions_enabled: bool = False,
@@ -383,6 +425,7 @@ def hello_message(
         "chains": [[int(a), int(b)] for a, b in ARM_CHAINS],
         "feature_names": list(FEATURE_NAMES),
         "gesture_names": list(GESTURE_NAMES),
+        "hand_gesture_names": list(HAND_GESTURE_NAMES),
         # One source of truth for browser recording controls; keeping the
         # vocabulary here prevents a frontend copy from drifting from the CSV.
         "record_labels": list(labels),
@@ -408,6 +451,8 @@ def hello_message(
         # Static config, known before the first frame -- lets the client show
         # the face toggle (or not) without waiting on a `frame.face` reason.
         "face_enabled": face_enabled,
+        "hands_enabled": hands_enabled,
+        "hand_connections": [[a, b] for a, b in HAND_CONNECTIONS],
         # Snapshot only: report creation is an explicit offline action, never
         # work performed as part of the WebSocket handshake.
         "report_available": report_available,

@@ -27,6 +27,28 @@ MODEL_URL = (
 )
 DEFAULT_MODEL_PATH = Path("models/hand_landmarker.task")
 
+# MediaPipe Hands topology (21 landmarks, wrist to fingertips).
+HAND_CONNECTIONS: tuple[tuple[int, int], ...] = (
+    (0, 1), (1, 2), (2, 3), (3, 4),
+    (0, 5), (5, 6), (6, 7), (7, 8),
+    (5, 9), (9, 10), (10, 11), (11, 12),
+    (9, 13), (13, 14), (14, 15), (15, 16),
+    (13, 17), (17, 18), (18, 19), (19, 20),
+    (0, 17),
+)
+
+
+def anatomical_side(mediapipe_label: Optional[str]) -> Optional[str]:
+    """Convert MP's mirrored-input label to person side for raw camera frames.
+
+    MediaPipe reports ``Left`` for a hand on the left of an assumed mirrored
+    selfie image. Our camera frames are raw/unmirrored, so those labels must be
+    swapped to represent the person's anatomical side on the wire.
+    """
+    if not isinstance(mediapipe_label, str):
+        return None
+    return {"left": "right", "right": "left"}.get(mediapipe_label.lower())
+
 
 class HandModelError(RuntimeError):
     """Raised when the optional hand model is unavailable or unusable."""
