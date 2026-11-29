@@ -299,6 +299,30 @@ def test_hello_arrives_before_any_frame(tmp_path):
     }
 
 
+def test_root_serves_built_experience_and_studio_keeps_current_frontend(tmp_path):
+    frontend = tmp_path / "frontend"
+    frontend.mkdir()
+    (frontend / "index.html").write_text("<title>studio page</title>", encoding="utf-8")
+    experience = tmp_path / "experience" / "dist"
+    (experience / "assets").mkdir(parents=True)
+    (experience / "index.html").write_text("<title>experience page</title>", encoding="utf-8")
+    (experience / "assets" / "main.js").write_text("experience asset", encoding="utf-8")
+    config = replace(WebConfig(), experience_dir=experience)
+    with TestClient(create_app(config=config, frontend_dir=frontend)) as client:
+        assert "experience page" in client.get("/").text
+        assert "studio page" in client.get("/studio").text
+        assert client.get("/assets/main.js").text == "experience asset"
+        assert client.get("/static/index.html").status_code == 200
+
+
+def test_root_falls_back_to_studio_when_experience_dist_is_missing(tmp_path):
+    frontend = tmp_path / "frontend"
+    frontend.mkdir()
+    (frontend / "index.html").write_text("<title>fallback page</title>", encoding="utf-8")
+    config = replace(WebConfig(), experience_dir=tmp_path / "no-dist")
+    with TestClient(create_app(config=config, frontend_dir=frontend)) as client:
+        assert "fallback page" in client.get("/").text
+        assert "fallback page" in client.get("/studio").text
 @pytest.mark.parametrize(
     ("origin", "host"),
     [
