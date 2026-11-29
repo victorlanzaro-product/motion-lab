@@ -55,6 +55,10 @@ const COLORS = {
   faceHighlight: "#ff7fa3",
 };
 
+const el = (id) => document.getElementById(id);
+const canvas = el("view");
+const ctx = canvas.getContext("2d");
+
 const state = {
   config: null,
   viewWidth: canvas?.width || 640,
@@ -78,10 +82,6 @@ const state = {
   recordLabels: [],
   frozen: false,
 };
-
-const el = (id) => document.getElementById(id);
-const canvas = el("view");
-const ctx = canvas.getContext("2d");
 
 // --- connection --------------------------------------------------------
 
