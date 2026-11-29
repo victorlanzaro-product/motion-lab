@@ -290,7 +290,7 @@
   },
   {
     "name": "disarm_during_pending",
-    "description": "User disarms mid-pending: cancelled as user (disarm reason defaults to user), engine disarmed; a later gesture is ignored as disarmed.",
+    "description": "User disarms mid-pending: cancelled as disarm (status last_reason stays user), engine disarmed; a later gesture is ignored as disarmed.",
     "steps": [
       {"t": 0.0, "command": "arm"},
       {"from": 0.0, "to": 1.0, "fps": 30},
@@ -303,7 +303,7 @@
     ],
     "expected_committed": [],
     "expected_outcomes": [
-      {"outcome": "cancelled", "action": "mark", "reason": "user", "t": 1.5},
+      {"outcome": "cancelled", "action": "mark", "reason": "disarm", "t": 1.5},
       {"outcome": "ignored", "reason": "disarmed", "t": 2.0}
     ],
     "expected_final_mode": "disarmed"
