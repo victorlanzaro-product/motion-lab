@@ -72,6 +72,32 @@ test("mirrors raw left/right edges for on-screen copy", () => {
   assert.equal(/borda direita/.test(partialText), false);
 });
 
+test("too_close mirrors contract edges and extra left/right cases", () => {
+  const close = messageFor(tooClose);
+  assert.match(close, /Afaste-se da câmera/);
+  assert.match(close, /superior/);
+  assert.equal(tooClose.edges[0], "top");
+
+  const fromLeft = messageFor({ ...tooClose, edges: ["left"] });
+  assert.match(fromLeft, /borda direita/);
+  assert.equal(/borda esquerda/.test(fromLeft), false);
+
+  const fromRight = messageFor({ ...tooClose, edges: ["right"] });
+  assert.match(fromRight, /borda esquerda/);
+  assert.equal(/borda direita/.test(fromRight), false);
+});
+
+test("LEFT_* joint names stay anatomical esquerdo, not mirrored", () => {
+  const text = messageFor({
+    ...partial,
+    missing_joints: ["LEFT_WRIST"],
+    edges: ["left"],
+  });
+  assert.match(text, /punho esquerdo/i);
+  assert.equal(/punho direito/i.test(text), false);
+  assert.match(text, /borda direita/);
+});
+
 test("too_far and too_close never invent posture or health claims", () => {
   const far = messageFor(tooFar);
   const close = messageFor(tooClose);
@@ -187,7 +213,20 @@ test("arm_raised during framing does not skip the gesture step", () => {
   assert.equal(view.step, "framing");
 });
 
-test("returns to framing when state stays off ready for more than 1.0s", () => {
+test("gesture returns to framing when state stays off ready for more than 1.0s", () => {
+  const session = createSession();
+  session.update({ guidance: stable, gestures: [], timestamp: 10.0 });
+  let view = session.update({ guidance: tooFar, gestures: [], timestamp: 10.3 });
+  assert.equal(view.step, "gesture");
+
+  view = session.update({ guidance: tooFar, gestures: [], timestamp: 11.3 });
+  assert.equal(view.step, "gesture", "exactly 1.0s off-ready stays put");
+
+  view = session.update({ guidance: tooFar, gestures: [], timestamp: 11.31 });
+  assert.equal(view.step, "framing");
+});
+
+test("done stays done after more than 1s off-ready; only reset leaves it", () => {
   const session = createSession();
   session.update({ guidance: stable, gestures: [], timestamp: 10.0 });
   session.update({
@@ -195,14 +234,10 @@ test("returns to framing when state stays off ready for more than 1.0s", () => {
     gestures: [{ name: "arm_raised" }],
     timestamp: 10.2,
   });
-  let view = session.update({ guidance: tooFar, gestures: [], timestamp: 10.3 });
+  let view = session.update({ guidance: tooFar, gestures: [], timestamp: 12.0 });
   assert.equal(view.step, "done");
-
-  view = session.update({ guidance: tooFar, gestures: [], timestamp: 11.3 });
-  assert.equal(view.step, "done", "exactly 1.0s off-ready stays put");
-
-  view = session.update({ guidance: tooFar, gestures: [], timestamp: 11.31 });
-  assert.equal(view.step, "framing");
+  assert.equal(view.message, DONE_MESSAGE);
+  assert.equal(view.canRepeat, true);
 });
 
 test("brief off-ready dips under 1.0s do not reset the step", () => {
@@ -238,6 +273,53 @@ test("reset restarts at framing", () => {
   assert.equal(view.canRepeat, false);
 });
 
+test("redo requires a fresh hold even when guidance.stable stays true", () => {
+  const session = createSession();
+  const hello = { stable_seconds: 1.0 };
+  session.update({ guidance: stable, gestures: [], timestamp: 2 }, hello);
+  session.update(
+    { guidance: stable, gestures: [{ name: "arm_raised" }], timestamp: 3 },
+    hello,
+  );
+  session.reset();
+  let view = session.snapshot();
+  assert.equal(view.step, "framing");
+  assert.equal(view.holdProgress, 0);
+  assert.equal(view.canRepeat, false);
+
+  view = session.update({ guidance: stable, gestures: [], timestamp: 10 }, hello);
+  assert.equal(view.step, "framing");
+  assert.equal(view.holdProgress, 0);
+
+  view = session.update({ guidance: stable, gestures: [], timestamp: 10.5 }, hello);
+  assert.equal(view.step, "framing");
+  assert.equal(view.holdProgress, 0.5);
+
+  view = session.update({ guidance: stable, gestures: [], timestamp: 11 }, hello);
+  assert.equal(view.step, "gesture");
+  assert.equal(view.holdProgress, 1);
+});
+
+test("non-numeric timestamp does not advance or reset timers", () => {
+  const session = createSession();
+  const hello = { stable_seconds: 1.0 };
+  let view = session.update({ guidance: warming, gestures: [], timestamp: 1 }, hello);
+  assert.equal(view.step, "framing");
+
+  view = session.update({ guidance: stable, gestures: [], timestamp: "1.5" }, hello);
+  assert.equal(view.step, "framing");
+
+  view = session.update({ guidance: stable, gestures: [], timestamp: 2.2 }, hello);
+  assert.equal(view.step, "gesture");
+
+  session.update({ guidance: tooFar, gestures: [], timestamp: 2.3 }, hello);
+  view = session.update({ guidance: tooFar, gestures: [], timestamp: NaN }, hello);
+  assert.equal(view.step, "gesture", "NaN must not fire the off-ready timeout");
+
+  view = session.update({ guidance: tooFar, gestures: [], timestamp: 3.31 }, hello);
+  assert.equal(view.step, "framing");
+});
+
 test("hold bar in index.html uses a 0..1 progressbar scale", () => {
   const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   assert.match(html, /id="calibration-hold-bar"/);
@@ -247,6 +329,7 @@ test("hold bar in index.html uses a 0..1 progressbar scale", () => {
   assert.match(barChunk, /aria-valuemin="0"/);
   assert.match(barChunk, /aria-valuemax="1"/);
   assert.match(barChunk, /aria-valuenow="0"/);
+  assert.match(barChunk, /aria-valuetext="mantenha a posição"/);
 });
 
 test("missing guidance hides the view without advancing steps", () => {
