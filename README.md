@@ -189,7 +189,10 @@ mesmo arquivo, então backend e frontend não conseguem divergir em silêncio.
    0.12–0.45). Serão ajustados depois do checkpoint com câmera.
 7. **Etapas no navegador**: enquadramento → gesto (`arm_raised`, evento do
    servidor) → concluído; perder o `ready` por mais de 1 s volta ao
-   enquadramento; stream lento só avisa, não muda a etapa.
+   enquadramento; "concluído" só sai por "Refazer calibração", que exige
+   segurar a posição de novo (o `ready_seconds` do servidor não é reaproveitado);
+   stream lento só avisa, não muda a etapa. O painel só reescreve o texto quando
+   ele muda, para o `aria-live` não reanunciar a cada frame.
 
 **Checkpoint humano pendente (Victor, câmera):** verificar se as instruções levam
 a enquadramento + `arm_raised` sem ajuda; registrar conclusão, tempo, falhas e
