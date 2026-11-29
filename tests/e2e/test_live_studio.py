@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+pytest.importorskip("playwright", reason="install the 'e2e' group for browser tests")
+
 from playwright.sync_api import Browser, Error as PlaywrightError, Page, Playwright, expect
 
 from server import LiveStudioServer, live_server
@@ -113,8 +115,6 @@ def test_actions_warmup_pending_cancel_marker_and_remote_tab(
 
     live_server.set_phase("arm_raised")
     owner.locator("#actions-mode").get_by_text("Pendente", exact=True).wait_for(timeout=4_000)
-    # Move focus away from the Armar button so Escape reaches the page handler.
-    owner.locator("#actions-status").click()
     owner.keyboard.press("Escape")
     owner.locator("#actions-mode").get_by_text("Armada", exact=True).wait_for(timeout=3_000)
     owner.locator("#action-cancel").wait_for(state="hidden", timeout=3_000)
