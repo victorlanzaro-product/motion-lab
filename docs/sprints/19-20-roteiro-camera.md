@@ -10,8 +10,12 @@ anotações desta planilha.
 git switch sprint-20 && git pull
 uv sync --all-extras
 uv run python scripts/doctor.py          # deve terminar sem pendências
-uv run python scripts/hello_web.py --actions --open
+uv run python scripts/hello_web.py --actions --camera 1 --open
 ```
+
+> Neste Mac, o índice 0 é a câmera do iPhone (Continuity), que entrega quadro
+> preto quando o iPhone está bloqueado ou longe. A FaceTime HD é o índice `1`.
+> Se a imagem ficar preta, troque o `--camera`.
 
 - Use a luz normal do ambiente e fique a ~1,5–2 m da câmera.
 - Abra **só uma aba**. A segunda aba só entra no teste B4.
