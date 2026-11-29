@@ -22,6 +22,7 @@ pytest.importorskip("httpx", reason="fastapi's TestClient needs httpx")
 
 from fastapi.testclient import TestClient as FastAPITestClient  # noqa: E402
 from starlette.websockets import WebSocketDisconnect  # noqa: E402
+from uvicorn.protocols.utils import ClientDisconnected  # noqa: E402
 
 from backend.camera import CameraConfig, CameraEngine  # noqa: E402
 from backend.dataset import DATASET_COLUMNS, DEFAULT_LABELS, V2_LABELS, DatasetWriter  # noqa: E402
@@ -685,6 +686,41 @@ def test_owner_disconnect_closes_session_and_notifies_other_tab(tmp_path, monkey
             assert stopped["label"] == "arms_crossed"
             assert stopped["owner"] is False
     runner.stop()
+
+
+def test_client_disconnect_during_frame_send_unsubscribes_and_disarms_owner(monkeypatch):
+    """A send that races the peer close must still run the normal cleanup."""
+    from starlette.websockets import WebSocket
+
+    runner, _ = build(actions_enabled=True)
+    original_send_json = WebSocket.send_json
+    disconnect_on_frame = threading.Event()
+
+    async def fail_frame_send_after_close(self, data, mode="text"):
+        if disconnect_on_frame.is_set() and data.get("type") == "frame":
+            # This is the exception Uvicorn raises when the peer closes during
+            # an ASGI send; it is an OSError, not a WebSocketDisconnect.
+            raise ClientDisconnected("client disconnected during send")
+        await original_send_json(self, data, mode=mode)
+
+    monkeypatch.setattr(WebSocket, "send_json", fail_frame_send_after_close)
+
+    with client_for(runner) as client:
+        with client.websocket_connect("/ws") as socket:
+            socket.receive_json()  # hello
+            receive_initial_record_status(socket)
+            socket.receive_json()  # action snapshot
+            receive_frame(socket)
+            socket.send_json({"type": "action_arm"})
+            assert wait_until(lambda: runner._action_owner is not None)
+            disconnect_on_frame.set()
+            assert wait_until(lambda: runner.client_count == 0)
+
+    runner.stop()
+    assert runner.client_count == 0
+    assert runner._action_owner is None
+    assert runner.action_engine.mode == "disarmed"
+    assert runner.action_engine._last_reason == "owner_left"
 
 
 def test_writer_error_stops_only_recording_and_pipeline_keeps_streaming(tmp_path, monkeypatch):
@@ -1481,6 +1517,7 @@ def test_the_page_and_its_assets_are_served():
         page = client.get("/")
         script = client.get("/static/app.js")
         studio_controls = client.get("/static/studio-controls.js")
+        favicon = client.get("/favicon.ico")
     runner.stop()
 
     assert page.status_code == 200
@@ -1488,6 +1525,8 @@ def test_the_page_and_its_assets_are_served():
     assert "Live Studio" in page.text
     assert script.status_code == 200
     assert studio_controls.status_code == 200
+    assert favicon.status_code == 204
+    assert favicon.content == b""
 
 
 # --- facial signals (Sprint 11) -----------------------------------------
