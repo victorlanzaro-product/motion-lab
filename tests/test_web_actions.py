@@ -3,12 +3,22 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from pathlib import Path
+
+import pytest
 
 from backend.actions import ActionConfig
+from backend.camera import CameraOpenError, CameraReadError
+from backend.vision import PoseModelError
 from backend.web.pipeline import Subscriber
 
 from test_web import TestClient, build, receive_frame, receive_until
 from backend.web.app import create_app
+
+CONTRACT_ERRORS = set(
+    json.loads(Path("docs/sprints/20-actions.contract.json").read_text())["errors"]
+)
 
 
 def test_hello_and_initial_status_match_contract_examples(monkeypatch):
@@ -56,6 +66,7 @@ def test_disabled_by_default_refuses_commands_and_never_updates_engine(monkeypat
         for command in ("action_arm", "action_disarm", "action_cancel"):
             socket.send_json({"type": command})
             refused = receive_until(socket, lambda item: item.get("type") == "action_status" and item.get("error") == "disabled")
+            assert refused["error"] in CONTRACT_ERRORS
             assert refused["mode"] == "disarmed"
             assert refused["owner"] is False
         receive_frame(socket)
@@ -98,6 +109,155 @@ def test_no_frame_arm_refusal_and_action_engine_input_is_same_frame(monkeypatch)
     assert round(seen[0]["timestamp"], 3) == frame["timestamp"]
 
 
+@pytest.mark.parametrize("state", ["starting", "recovering", "failed", "idle"])
+def test_arm_requires_live_pipeline_even_if_a_timestamp_is_present(state):
+    runner, _ = build(actions_enabled=True)
+    loop = asyncio.new_event_loop()
+    try:
+        subscriber = Subscriber(loop)
+        runner.state = state
+        runner._last_frame_timestamp = 12.0  # stale or from a non-live session
+        refused = runner.action_command("action_arm", subscriber)
+        assert refused["error"] == "no_frame"
+        assert refused["error"] in CONTRACT_ERRORS
+        assert runner.action_engine.mode == "disarmed"
+    finally:
+        loop.close()
+
+
+def test_previous_session_timestamp_is_cleared_and_new_session_needs_a_frame():
+    runner, _ = build(actions_enabled=True, idle_seconds=0)
+    runner._last_frame_timestamp = 9.0
+    start_snapshot = []
+    def empty_stream(_camera, _detector):
+        start_snapshot.append(runner._last_frame_timestamp)
+    runner._stream = empty_stream
+    runner._run()  # no subscribers: open and finish one fake-camera session
+    assert runner.state == "idle"
+    assert start_snapshot == [None]
+    assert runner._last_frame_timestamp is None
+
+    loop = asyncio.new_event_loop()
+    try:
+        subscriber = Subscriber(loop)
+        runner.state = "starting"
+        refused = runner.action_command("action_arm", subscriber)
+        assert refused["error"] == "no_frame"
+        runner.state = "live"
+        refused = runner.action_command("action_arm", subscriber)
+        assert refused["error"] == "no_frame"
+        runner._last_frame_timestamp = 9.5  # first frame of the new session
+        accepted = runner.action_command("action_arm", subscriber)
+        assert accepted["error"] is None
+        assert accepted["mode"] == "warming"
+    finally:
+        loop.close()
+
+
+def test_recovering_disarms_and_clears_the_session_timestamp(monkeypatch):
+    runner, _ = build(actions_enabled=True, max_camera_retries=1, retry_backoff_base=0.001)
+    loop = asyncio.new_event_loop()
+    owner = Subscriber(loop)
+    runner._subscribers.append(owner)
+    captured = []
+
+    def failed_stream(_camera, _detector):
+        with runner._lock:
+            runner._last_frame_timestamp = 4.0
+            runner._action_owner = owner
+            runner.action_engine.arm(4.0)
+        raise CameraReadError("recoverable read error")
+
+    monkeypatch.setattr(runner, "_stream", failed_stream)
+    monkeypatch.setattr(
+        runner._stop,
+        "wait",
+        lambda timeout: captured.append((runner.state, runner._last_frame_timestamp)) or True,
+    )
+    try:
+        runner._run()
+        assert captured == [("recovering", None)]
+        assert runner.action_engine.status()["last_reason"] == "reconnect"
+        assert runner._last_frame_timestamp is None
+    finally:
+        loop.close()
+
+
+def test_cancel_without_pending_is_requester_only_nothing_pending():
+    runner, _ = build(actions_enabled=True)
+    loop = asyncio.new_event_loop()
+    try:
+        owner = Subscriber(loop)
+        observer = Subscriber(loop)
+        runner._subscribers.extend((owner, observer))
+        runner.state = "live"
+        runner._last_frame_timestamp = 1.0
+        runner.action_command("action_arm", owner)
+        owner._control.clear()
+        observer._control.clear()
+
+        response = runner.action_command("action_cancel", owner)
+        assert response["error"] == "nothing_pending"
+        assert response["error"] in CONTRACT_ERRORS
+        assert owner._control[-1]["error"] == "nothing_pending"
+        assert not observer._control
+    finally:
+        loop.close()
+
+
+@pytest.mark.parametrize(
+    ("failure", "failure_path"),
+    [
+        (CameraOpenError("open failed"), "camera_open"),
+        (CameraReadError("read failed"), "retry_limit"),
+        (CameraReadError("flapping"), "flapping"),
+        (PoseModelError("pose failed"), "pose"),
+        (RuntimeError("unexpected failure"), "generic"),
+    ],
+    ids=["camera-open", "retry-limit", "flapping", "pose-model", "generic"],
+)
+def test_every_failed_pipeline_path_disarms_actions_with_reconnect(
+    failure, failure_path, monkeypatch
+):
+    overrides = {"actions_enabled": True}
+    if failure_path == "retry_limit":
+        overrides["max_camera_retries"] = 0
+    elif failure_path == "flapping":
+        overrides["max_flaps_per_window"] = 0
+    runner, _ = build(**overrides)
+    loop = asyncio.new_event_loop()
+    owner = Subscriber(loop)
+    runner._subscribers.append(owner)
+    if failure_path == "camera_open":
+        def fail_open(_config):
+            with runner._lock:
+                runner._last_frame_timestamp = 3.0
+                runner._action_owner = owner
+                runner.action_engine.arm(3.0)
+            raise failure
+        runner.camera_factory = fail_open
+    else:
+        def fail_stream(_camera, _detector):
+            with runner._lock:
+                runner._last_frame_timestamp = 3.0
+                runner._action_owner = owner
+                runner.action_engine.arm(3.0)
+            raise failure
+        monkeypatch.setattr(runner, "_stream", fail_stream)
+
+    try:
+        runner._run()
+        assert runner.state == "failed"
+        assert runner.action_engine.mode == "disarmed"
+        assert runner.action_engine.status()["last_reason"] == "reconnect"
+        assert any(
+            item.get("type") == "action_status" and item.get("last_reason") == "reconnect"
+            for item in owner._control
+        )
+    finally:
+        loop.close()
+
+
 def test_single_owner_private_busy_refusal_and_non_owner_cannot_disarm(monkeypatch):
     monkeypatch.setattr(
         "backend.web.pipeline.encode_preview",
@@ -117,12 +277,15 @@ def test_single_owner_private_busy_refusal_and_non_owner_cannot_disarm(monkeypat
                 assert initial["owner"] is False and initial["mode"] == "warming"
                 other.send_json({"type": "action_arm"})
                 busy = receive_until(other, lambda item: item.get("type") == "action_status" and item.get("error") == "busy")
+                assert busy["error"] in CONTRACT_ERRORS
                 assert busy["owner"] is False
                 other.send_json({"type": "action_disarm"})
                 not_owner = receive_until(other, lambda item: item.get("type") == "action_status" and item.get("error") == "not_owner")
+                assert not_owner["error"] in CONTRACT_ERRORS
                 assert not_owner["mode"] == "warming"
                 other.send_json({"type": "action_cancel"})
                 refused_cancel = receive_until(other, lambda item: item.get("type") == "action_status" and item.get("error") == "not_owner")
+                assert refused_cancel["error"] in CONTRACT_ERRORS
                 assert refused_cancel["mode"] == "warming"
                 assert runner.action_engine.mode == "warming"
             owner.send_json({"type": "action_disarm"})
