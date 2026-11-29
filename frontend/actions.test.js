@@ -8,6 +8,7 @@ const {
   createActionsView,
   applyEvent,
   keyIntent,
+  escapePriority,
   markerText,
   ARMED_BANNER,
   MODE_LABELS,
@@ -205,6 +206,28 @@ test("Esc intent: cancel when pending, else disarm when armed, else null", () =>
 
   view = session.applyStatus({ ...contract.examples.status_warming, owner: false });
   assert.equal(keyIntent("Escape", view), null);
+});
+
+test("Esc priority: recorder countdown wins over action intent", () => {
+  assert.equal(
+    escapePriority({ recorderCancellable: true, actionIntent: "action_cancel" }),
+    "recorder",
+  );
+  assert.equal(
+    escapePriority({ recorderCancellable: true, actionIntent: "action_disarm" }),
+    "recorder",
+  );
+  assert.equal(
+    escapePriority({ recorderCancellable: false, actionIntent: "action_disarm" }),
+    "action_disarm",
+  );
+  assert.equal(
+    escapePriority({ recorderCancellable: false, actionIntent: "action_cancel" }),
+    "action_cancel",
+  );
+  assert.equal(escapePriority({ recorderCancellable: false, actionIntent: null }), null);
+  assert.equal(escapePriority({ recorderCancellable: false }), null);
+  assert.equal(escapePriority({}), null);
 });
 
 test("owner controls: arm, disarm, cancel", () => {
