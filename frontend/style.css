@@ -1157,6 +1157,121 @@ dd {
   background: rgba(104, 201, 255, 0.18);
 }
 
+.armed-banner {
+  position: absolute;
+  top: 54px;
+  right: 14px;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(116, 247, 180, 0.55);
+  background: rgba(12, 48, 34, 0.92);
+  color: #dffbed;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  box-shadow: 0 8px 28px rgba(116, 247, 180, 0.18);
+  pointer-events: none;
+}
+
+.armed-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 0 rgba(116, 247, 180, 0.7);
+  animation: recording-pulse 1.2s ease-out infinite;
+}
+
+.frozen-banner {
+  position: absolute;
+  z-index: 11;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 11px;
+  border: 1px solid rgba(104, 201, 255, 0.5);
+  background: rgba(5, 8, 12, 0.86);
+  color: var(--bone);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+
+.actions-status {
+  margin: 0 0 10px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 650;
+  min-height: 1.3em;
+}
+
+.actions-error {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(255, 116, 123, 0.45);
+  background: rgba(255, 116, 123, 0.12);
+  color: #ffd4d7;
+  font-size: 12px;
+}
+
+.actions-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.actions-buttons button {
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.actions-buttons button:hover:not(:disabled) {
+  border-color: rgba(116, 247, 180, 0.45);
+  background: rgba(116, 247, 180, 0.08);
+}
+
+.actions-buttons button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+#action-cancel {
+  border-color: rgba(255, 182, 110, 0.45);
+  background: rgba(255, 182, 110, 0.1);
+  color: var(--weak);
+}
+
+.actions-esc-hint {
+  margin: 0 0 12px;
+  font-size: 11px;
+  color: var(--dim);
+}
+
+.actions-markers-title {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
 .empty-state {
   padding: 18px;
   text-align: center;
