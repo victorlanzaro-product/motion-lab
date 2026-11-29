@@ -135,6 +135,49 @@
               <span class="badge" id="face-status">indisponível</span>
             </div>
 
+            <section class="live-section calibration-panel hidden" id="calibration-panel" aria-label="Calibração guiada">
+              <div class="section-heading compact">
+                <div>
+                  <p class="eyebrow">Ajuste</p>
+                  <h2>Calibração</h2>
+                </div>
+                <button
+                  type="button"
+                  class="calibration-toggle"
+                  id="calibration-toggle"
+                  aria-expanded="true"
+                  aria-controls="calibration-body"
+                >Ocultar calibração</button>
+              </div>
+              <div id="calibration-body">
+                <p class="calibration-step">
+                  etapa <strong id="calibration-step">Enquadramento</strong>
+                </p>
+                <p class="calibration-message" id="calibration-message" aria-live="polite"></p>
+                <p class="calibration-warning hidden" id="calibration-warning" role="status"></p>
+                <div class="calibration-hold">
+                  <span class="calibration-hold-label">mantenha a posição</span>
+                  <div
+                    class="calibration-hold-track"
+                    role="progressbar"
+                    id="calibration-hold-bar"
+                    aria-label="mantenha a posição"
+                    aria-valuemin="0"
+                    aria-valuemax="1"
+                    aria-valuenow="0"
+                    aria-valuetext="mantenha a posição"
+                  >
+                    <span id="calibration-hold-fill"></span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="calibration-reset hidden"
+                  id="calibration-reset"
+                >Refazer calibração</button>
+              </div>
+            </section>
+
             <section id="face-panel" aria-label="Sinais faciais observáveis">
               <div class="signal-grid">
                 <article class="signal-card signal-card-wide">
@@ -488,6 +531,7 @@
     <script src="/static/studio-controls.js"></script>
     <script src="/static/recorder.js"></script>
     <script src="/static/dataset-coverage.js"></script>
+    <script src="/static/calibration.js"></script>
     <script src="/static/app.js"></script>
   </body>
 </html>

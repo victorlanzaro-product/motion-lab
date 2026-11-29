@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "note": "Fonte única do contrato S19. Backend (tests/test_guidance.py) e frontend (frontend/calibration.test.js) leem este arquivo. Coordenadas e 'edges' são CRUAS (não espelhadas): o browser espelha left/right na hora de exibir.",
+  "joint_names": [
+    "LEFT_SHOULDER", "LEFT_ELBOW", "LEFT_WRIST",
+    "RIGHT_SHOULDER", "RIGHT_ELBOW", "RIGHT_WRIST"
+  ],
+  "states": ["no_body", "partial", "too_far", "too_close", "ready"],
+  "edges": ["top", "bottom", "left", "right"],
+  "streams": ["ok", "degraded"],
+  "examples": {
+    "no_body": {
+      "version": 1, "state": "no_body", "missing_joints": [], "edges": [],
+      "shoulder_width": null, "ready_seconds": 0.0, "stable": false, "stream": "ok"
+    },
+    "partial_left_arm_out": {
+      "version": 1, "state": "partial",
+      "missing_joints": ["LEFT_ELBOW", "LEFT_WRIST"], "edges": ["right"],
+      "shoulder_width": 0.21, "ready_seconds": 0.0, "stable": false, "stream": "ok"
+    },
+    "too_far": {
+      "version": 1, "state": "too_far", "missing_joints": [], "edges": [],
+      "shoulder_width": 0.09, "ready_seconds": 0.0, "stable": false, "stream": "ok"
+    },
+    "too_close": {
+      "version": 1, "state": "too_close", "missing_joints": [], "edges": ["top"],
+      "shoulder_width": 0.52, "ready_seconds": 0.0, "stable": false, "stream": "ok"
+    },
+    "ready_warming": {
+      "version": 1, "state": "ready", "missing_joints": [], "edges": [],
+      "shoulder_width": 0.24, "ready_seconds": 0.4, "stable": false, "stream": "ok"
+    },
+    "ready_stable": {
+      "version": 1, "state": "ready", "missing_joints": [], "edges": [],
+      "shoulder_width": 0.24, "ready_seconds": 1.2, "stable": true, "stream": "ok"
+    },
+    "ready_degraded": {
+      "version": 1, "state": "ready", "missing_joints": [], "edges": [],
+      "shoulder_width": 0.24, "ready_seconds": 1.5, "stable": true, "stream": "degraded"
+    }
+  }
+}

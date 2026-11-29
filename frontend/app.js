@@ -92,6 +92,7 @@ function connect() {
   socket.onopen = () => {
     state.retries = 0;
     confidenceTimeline.clear();
+    calibration.reset();
     // Not "ao vivo" yet: opening the webcam and loading the pose model takes a
     // few seconds on the first connection, and a green dot over a black canvas
     // reads as a broken app.
@@ -130,6 +131,7 @@ function handle(message) {
     );
     applyRecordLabelsFromHello(message);
     renderRecorder();
+    applyCalibrationHello(message);
     return;
   }
   if (message.type === "record_status") {
@@ -170,6 +172,7 @@ function handle(message) {
     // to keep the ~10s window accurate.
     recordFaceHistory(message);
     recordConfidenceTimeline(message);
+    updateCalibration(message);
     state.pending = message;
     render();
   }
@@ -448,6 +451,114 @@ function applyReportAvailable(available) {
 
 function recordConfidenceTimeline(message) {
   confidenceTimeline.push(message);
+}
+
+// Sprint 19 — calibration. The browser only forwards guidance/gestures/
+// timestamp from the frame and the hello.guidance hold duration. Distances
+// and joint visibility stay on the server.
+const calibration = Calibration.createSession();
+let calibrationHello = null;
+let calibrationOpen = true;
+const calibrationPaint = {
+  visible: null,
+  message: null,
+  stepLabel: null,
+  streamWarning: null,
+  warningHidden: null,
+  holdProgress: null,
+  canRepeat: null,
+};
+
+function applyCalibrationHello(hello) {
+  calibration.reset();
+  calibrationHello = hello && hello.guidance && typeof hello.guidance === "object" ? hello.guidance : null;
+  paintCalibration({ visible: false });
+}
+
+function paintCalibration(view) {
+  if (!view || !view.visible) {
+    if (calibrationPaint.visible !== false) {
+      toggle("calibration-panel", false);
+      calibrationPaint.visible = false;
+    }
+    return;
+  }
+  if (calibrationPaint.visible !== true) {
+    toggle("calibration-panel", true);
+    calibrationPaint.visible = true;
+  }
+  if (calibrationPaint.message !== view.message) {
+    el("calibration-message").textContent = view.message;
+    calibrationPaint.message = view.message;
+  }
+  if (calibrationPaint.stepLabel !== view.stepLabel) {
+    el("calibration-step").textContent = view.stepLabel;
+    calibrationPaint.stepLabel = view.stepLabel;
+  }
+  const warningHidden = !view.streamWarning;
+  if (calibrationPaint.streamWarning !== view.streamWarning) {
+    el("calibration-warning").textContent = view.streamWarning;
+    calibrationPaint.streamWarning = view.streamWarning;
+  }
+  if (calibrationPaint.warningHidden !== warningHidden) {
+    el("calibration-warning").classList.toggle("hidden", warningHidden);
+    calibrationPaint.warningHidden = warningHidden;
+  }
+  if (calibrationPaint.holdProgress !== view.holdProgress) {
+    const fraction = view.holdProgress;
+    el("calibration-hold-fill").style.width = `${Math.round(fraction * 100)}%`;
+    const bar = el("calibration-hold-bar");
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", "1");
+    bar.setAttribute("aria-valuenow", String(fraction));
+    bar.setAttribute("aria-valuetext", "mantenha a posição");
+    calibrationPaint.holdProgress = fraction;
+  }
+  if (calibrationPaint.canRepeat !== view.canRepeat) {
+    toggle("calibration-reset", view.canRepeat);
+    calibrationPaint.canRepeat = view.canRepeat;
+  }
+}
+
+function updateCalibration(frame) {
+  if (!frame.guidance) {
+    paintCalibration({ visible: false });
+    return;
+  }
+  paintCalibration(
+    calibration.update(
+      {
+        guidance: frame.guidance,
+        gestures: frame.gestures,
+        timestamp: frame.timestamp,
+      },
+      calibrationHello,
+    ),
+  );
+}
+
+const calibrationToggle = el("calibration-toggle");
+const calibrationBody = el("calibration-body");
+function syncCalibrationToggle() {
+  if (!calibrationToggle || !calibrationBody) return;
+  calibrationBody.classList.toggle("hidden", !calibrationOpen);
+  calibrationToggle.setAttribute("aria-expanded", String(calibrationOpen));
+  calibrationToggle.textContent = calibrationOpen ? "Ocultar calibração" : "Mostrar calibração";
+}
+if (calibrationToggle) {
+  calibrationToggle.addEventListener("click", () => {
+    calibrationOpen = !calibrationOpen;
+    syncCalibrationToggle();
+  });
+}
+syncCalibrationToggle();
+
+const calibrationReset = el("calibration-reset");
+if (calibrationReset) {
+  calibrationReset.addEventListener("click", () => {
+    calibration.reset();
+    paintCalibration(calibration.snapshot());
+  });
 }
 
 function updateHealthPanel(message) {
