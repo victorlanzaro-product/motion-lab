@@ -119,6 +119,9 @@ def make_parser() -> argparse.ArgumentParser:
     parser.add_argument("--camera", type=int, default=None, help="índice da câmera (pula a seleção automática)")
     parser.add_argument("--port", type=int, default=8000, help="porta local do servidor (padrão: 8000)")
     parser.add_argument("--no-build", action="store_true", help="não compila experience/ antes de iniciar")
+    parser.add_argument(
+        "--no-hands", action="store_true", help="desliga o rastreamento de mãos na experiência"
+    )
     return parser
 
 
@@ -163,6 +166,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         camera=CameraConfig(index=camera_index),
         actions_enabled=False,
         face_enabled=False,
+        hands_enabled=not args.no_hands,
         allowed_origins=(url[:-1], f"http://localhost:{args.port}", f"http://[::1]:{args.port}"),
     )
     print(f"Experiência Motion Lab em {url} — Ctrl+C para encerrar.")

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from backend.features.hand_features import FINGER_ORDER, HandFeatures, HandFrameFeatures
+from backend.vision.hand_detector import anatomical_side
 
 GESTURE_NAMES = ("open_palm", "fist", "pinch", "point", "thumbs_up")
 
@@ -123,7 +124,9 @@ class HandGestureEngine:
         timestamp = features.timestamp
         by_side: dict[Optional[str], HandFeatures] = {}
         for hand in features.hands:
-            side_key = hand.side.lower() if hand.side else None
+            side_key = anatomical_side(hand.side)
+            if side_key is None:
+                continue
             # Duplicate labels in one frame are not expected; avoid emitting
             # duplicate events if a malformed result contains them.
             by_side.setdefault(side_key, hand)
