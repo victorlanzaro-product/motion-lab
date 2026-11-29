@@ -29,6 +29,7 @@ from backend.features.face_motion import FaceMotionState
 from backend.features.features import FEATURE_NAMES, FrameFeatures
 from backend.features.velocity import MotionState, Trail
 from backend.web.guidance import GuidanceConfig
+from backend.actions import DEFAULT_MAPPING
 from backend.dataset.writer import DEFAULT_LABELS, V2_LABELS
 from backend.gestures.engine import GestureEvent
 from backend.vision.face_landmarks import (
@@ -330,6 +331,8 @@ def hello_message(
     face_enabled: bool = False,
     report_available: bool = False,
     guidance_config: GuidanceConfig | None = None,
+    actions_enabled: bool = False,
+    actions_config: Any = None,
 ) -> dict[str, Any]:
     """First message on every connection: everything the client needs to draw.
 
@@ -342,6 +345,10 @@ def hello_message(
     if labels is None:
         labels = V2_LABELS if model_schema == 2 else DEFAULT_LABELS
     guidance = guidance_config or GuidanceConfig()
+    action_config = actions_config
+    action_mapping = dict(action_config.mapping) if actions_enabled and action_config else (
+        dict(DEFAULT_MAPPING) if actions_enabled else {}
+    )
 
     return {
         "type": "hello",
@@ -363,6 +370,13 @@ def hello_message(
             "version": 1,
             "stable_seconds": guidance.stable_seconds,
             "min_fps": guidance.min_fps,
+        },
+        "actions": {
+            "enabled": actions_enabled,
+            "mapping": action_mapping,
+            "pending_seconds": action_config.pending_seconds if action_config else 0.8,
+            "cooldown_seconds": action_config.cooldown_seconds if action_config else 2.0,
+            "warmup_seconds": action_config.warmup_seconds if action_config else 1.0,
         },
         "still_threshold": still_threshold,
         "preview": {"width": preview_width, "quality": jpeg_quality},
