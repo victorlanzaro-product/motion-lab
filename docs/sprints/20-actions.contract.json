@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "note": "Fonte única do contrato S20. Lido por tests/test_action_engine.py, tests/test_web_actions.py, tests/test_action_scenarios.py e frontend/actions.test.js. Timestamps = relógio do pipeline (segundos, float), nunca relógio de parede.",
+  "actions": ["mark", "toggle_freeze", "toggle_panel"],
+  "default_mapping": {
+    "arm_raised": "mark",
+    "arms_crossed": "toggle_freeze",
+    "arms_open": "toggle_panel"
+  },
+  "modes": ["disarmed", "warming", "armed", "pending", "cooldown"],
+  "outcomes": ["committed", "cancelled", "ignored"],
+  "reasons": {
+    "cancelled": ["user", "disarm", "not_ready", "degraded", "gap", "reconnect", "owner_left", "timeout"],
+    "ignored": ["disabled", "disarmed", "warming", "pending", "cooldown", "unmapped", "not_ready", "degraded"],
+    "disarm": ["user", "timeout", "reconnect", "owner_left"]
+  },
+  "defaults": {
+    "warmup_seconds": 1.0,
+    "pending_seconds": 0.8,
+    "cooldown_seconds": 2.0,
+    "armed_timeout_seconds": 60.0,
+    "max_gap": 0.30
+  },
+  "client_to_server": [
+    { "type": "action_arm" },
+    { "type": "action_disarm" },
+    { "type": "action_cancel" }
+  ],
+  "examples": {
+    "hello_actions_disabled": {
+      "enabled": false, "mapping": {}, "pending_seconds": 0.8, "cooldown_seconds": 2.0, "warmup_seconds": 1.0
+    },
+    "hello_actions_enabled": {
+      "enabled": true,
+      "mapping": { "arm_raised": "mark", "arms_crossed": "toggle_freeze", "arms_open": "toggle_panel" },
+      "pending_seconds": 0.8, "cooldown_seconds": 2.0, "warmup_seconds": 1.0
+    },
+    "status_disarmed": {
+      "type": "action_status", "enabled": true, "mode": "disarmed", "owner": false,
+      "pending": null, "warming_until": null, "cooldown_until": null, "expires_at": null,
+      "last_reason": null, "error": null
+    },
+    "status_disabled_refusal": {
+      "type": "action_status", "enabled": false, "mode": "disarmed", "owner": false,
+      "pending": null, "warming_until": null, "cooldown_until": null, "expires_at": null,
+      "last_reason": null, "error": "disabled"
+    },
+    "status_warming": {
+      "type": "action_status", "enabled": true, "mode": "warming", "owner": true,
+      "pending": null, "warming_until": 11.0, "cooldown_until": null, "expires_at": 70.0,
+      "last_reason": null, "error": null
+    },
+    "status_pending": {
+      "type": "action_status", "enabled": true, "mode": "pending", "owner": true,
+      "pending": { "action": "mark", "gesture": "arm_raised", "commit_at": 12.8 },
+      "warming_until": null, "cooldown_until": null, "expires_at": 70.0,
+      "last_reason": null, "error": null
+    },
+    "status_cooldown": {
+      "type": "action_status", "enabled": true, "mode": "cooldown", "owner": true,
+      "pending": null, "warming_until": null, "cooldown_until": 14.8, "expires_at": 72.8,
+      "last_reason": null, "error": null
+    },
+    "status_disarmed_timeout": {
+      "type": "action_status", "enabled": true, "mode": "disarmed", "owner": false,
+      "pending": null, "warming_until": null, "cooldown_until": null, "expires_at": null,
+      "last_reason": "timeout", "error": null
+    },
+    "event_committed": {
+      "type": "action_event", "outcome": "committed", "action": "mark",
+      "gesture": "arm_raised", "reason": null, "timestamp": 12.8
+    },
+    "event_cancelled_user": {
+      "type": "action_event", "outcome": "cancelled", "action": "mark",
+      "gesture": "arm_raised", "reason": "user", "timestamp": 12.3
+    },
+    "event_ignored_unmapped": {
+      "type": "action_event", "outcome": "ignored", "action": null,
+      "gesture": "wave", "reason": "unmapped", "timestamp": 12.0
+    }
+  }
+}
