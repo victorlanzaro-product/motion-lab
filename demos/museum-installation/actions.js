@@ -1,7 +1,7 @@
 export const ACTION_MAPPING = {
-  arm_raised: 'mark',
-  arms_crossed: 'toggle_freeze',
-  arms_open: 'toggle_panel',
+  clap: 'mark',
+  wave: 'toggle_freeze',
+  swipe_right: 'toggle_panel',
 };
 
 export const ACTION_DEFAULTS = {

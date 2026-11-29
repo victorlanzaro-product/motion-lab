@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 pytest.importorskip("playwright", reason="install the 'e2e' group for browser tests")
@@ -106,6 +108,18 @@ def test_calibration_guidance_and_gesture_steps(chromium: Browser, live_server: 
 def test_actions_warmup_pending_cancel_marker_and_remote_tab(
     chromium: Browser, live_server: LiveStudioServer
 ):
+    runner = live_server.server.config.loaded_app.state.runner
+
+    def emit_action_gesture(name: str) -> None:
+        with runner._lock:
+            previous = runner._last_frame_timestamp or 0.0
+        timestamp = max(time.monotonic(), previous + 0.001)
+        runner._update_actions_for_frame(
+            timestamp,
+            [SimpleNamespace(name=name)],
+            {"state": "ready", "stream": "ok"},
+        )
+
     errors: list[str] = []
     owner = open_studio(chromium, live_server, errors)
     wait_live(owner)
@@ -113,7 +127,7 @@ def test_actions_warmup_pending_cancel_marker_and_remote_tab(
     owner.locator("#actions-mode").get_by_text("Aquecendo", exact=True).wait_for(timeout=3_000)
     owner.locator("#actions-mode").get_by_text("Armada", exact=True).wait_for(timeout=4_000)
 
-    live_server.set_phase("arm_raised")
+    emit_action_gesture("clap")
     owner.locator("#actions-mode").get_by_text("Pendente", exact=True).wait_for(timeout=4_000)
     owner.keyboard.press("Escape")
     owner.locator("#actions-mode").get_by_text("Armada", exact=True).wait_for(timeout=3_000)
@@ -122,7 +136,7 @@ def test_actions_warmup_pending_cancel_marker_and_remote_tab(
 
     live_server.set_phase("ready")
     owner.wait_for_timeout(400)
-    live_server.set_phase("arm_raised")
+    emit_action_gesture("clap")
     owner.locator("#actions-mode").get_by_text("Pendente", exact=True).wait_for(timeout=4_000)
     owner.locator("#actions-markers li").wait_for(timeout=5_000)
     assert "Marcador em" in owner.locator("#actions-markers").inner_text()

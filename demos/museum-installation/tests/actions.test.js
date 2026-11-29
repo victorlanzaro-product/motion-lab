@@ -22,7 +22,8 @@ const controlIds = [
   'actions-banner', 'actions-clock', 'actions-mode', 'actions-countdown', 'actions-reason',
   'actions-arm', 'actions-disarm', 'actions-cancel', 'actions-off-frame',
   'actions-tick-01', 'actions-tick-08', 'actions-tick-10', 'actions-tick-20',
-  'actions-arm-raised', 'actions-arms-crossed', 'actions-arms-open', 'actions-wave',
+  'actions-clap', 'actions-wave', 'actions-swipe-right',
+  'actions-arm-raised', 'actions-arms-crossed', 'actions-arms-open',
   'actions-log', 'actions-markers', 'actions-freeze', 'actions-panel', 'actions-visual', 'actions-scene',
 ];
 
@@ -49,7 +50,7 @@ function armAndWarm(state = createActionsState()) {
 test('commit: clear mapped gesture after warming commits one visual event', () => {
   let state = armAndWarm();
   assert.equal(state.mode, 'armed');
-  state = emit(state, ['arm_raised']);
+  state = emit(state, ['clap']);
   assert.equal(state.mode, 'pending');
   assert.equal(state.pending.action, 'mark');
   assert.equal(state.pending.commit_at, 1.8);
@@ -58,12 +59,12 @@ test('commit: clear mapped gesture after warming commits one visual event', () =
   assert.equal(state.log.filter((entry) => entry.outcome === 'committed').length, 1);
   const committed = last(state.log);
   assert.deepEqual(committed, {
-    outcome: 'committed', action: 'mark', gesture: 'arm_raised', reason: null, timestamp: 1.8,
+    outcome: 'committed', action: 'mark', gesture: 'clap', reason: null, timestamp: 1.8,
   });
 });
 
 test('cancel: Cancelar during pending yields cancelled/user and returns to armed', () => {
-  let state = emit(armAndWarm(), ['arms_crossed']);
+  let state = emit(armAndWarm(), ['wave']);
   state = cancel(state, state.now);
   assert.equal(state.mode, 'armed');
   assert.equal(last(state.log).outcome, 'cancelled');
@@ -72,24 +73,29 @@ test('cancel: Cancelar during pending yields cancelled/user and returns to armed
 });
 
 test('ignored-while-warming: mapped gesture is ignored/warming', () => {
-  const state = emit(arm(createActionsState(), 0), ['arm_raised']);
+  const state = emit(arm(createActionsState(), 0), ['clap']);
   assert.equal(state.mode, 'warming');
   assert.deepEqual(last(state.log), {
-    outcome: 'ignored', action: 'mark', gesture: 'arm_raised', reason: 'warming', timestamp: 0,
+    outcome: 'ignored', action: 'mark', gesture: 'clap', reason: 'warming', timestamp: 0,
   });
 });
 
-test('wave unmapped: wave is ignored/unmapped even when armed', () => {
-  const state = emit(armAndWarm(), ['wave']);
-  assert.equal(state.mode, 'armed');
-  assert.deepEqual(last(state.log), {
-    outcome: 'ignored', action: null, gesture: 'wave', reason: 'unmapped', timestamp: 1,
-  });
-  assert.equal(ACTION_MAPPING.wave, undefined);
+test('old posture gestures are ignored/unmapped while armed', () => {
+  let state = armAndWarm();
+  for (const gesture of ['arm_raised', 'arms_crossed', 'arms_open']) {
+    state = emit(state, [gesture]);
+    assert.equal(last(state.log).outcome, 'ignored');
+    assert.equal(last(state.log).action, null);
+    assert.equal(last(state.log).gesture, gesture);
+    assert.equal(last(state.log).reason, 'unmapped');
+    assert.equal(state.mode, 'armed');
+    assert.equal(state.pending, null);
+    assert.equal(ACTION_MAPPING[gesture], undefined);
+  }
 });
 
 test('not_ready cancel: fora do quadro cancels pending with not_ready', () => {
-  let state = emit(armAndWarm(), ['arms_open']);
+  let state = emit(armAndWarm(), ['swipe_right']);
   assert.equal(state.mode, 'pending');
   state = update(state, state.now, [], null, 'ok');
   assert.equal(state.mode, 'armed');
@@ -99,16 +105,16 @@ test('not_ready cancel: fora do quadro cancels pending with not_ready', () => {
 });
 
 test('cooldown ignore: mapped gesture during cooldown is ignored/cooldown', () => {
-  let state = advance(emit(armAndWarm(), ['arm_raised']), ACTION_DEFAULTS.pending_seconds);
+  let state = advance(emit(armAndWarm(), ['clap']), ACTION_DEFAULTS.pending_seconds);
   assert.equal(state.mode, 'cooldown');
-  state = emit(state, ['arm_raised']);
+  state = emit(state, ['clap']);
   assert.equal(last(state.log).outcome, 'ignored');
   assert.equal(last(state.log).reason, 'cooldown');
   assert.equal(state.log.filter((entry) => entry.outcome === 'committed').length, 1);
 });
 
 test('disarm: Desarmar cancels pending with disarm and returns to disarmed', () => {
-  let state = emit(armAndWarm(), ['arm_raised']);
+  let state = emit(armAndWarm(), ['clap']);
   state = disarm(state, state.now, 'user');
   assert.equal(state.mode, 'disarmed');
   assert.equal(state.last_reason, 'user');
@@ -117,7 +123,7 @@ test('disarm: Desarmar cancels pending with disarm and returns to disarmed', () 
 });
 
 test('gesture never arms the engine', () => {
-  const idle = emit(createActionsState(), ['arm_raised']);
+  const idle = emit(createActionsState(), ['clap']);
   assert.equal(idle.mode, 'disarmed');
   assert.equal(last(idle.log).reason, 'disarmed');
 });
@@ -125,7 +131,7 @@ test('gesture never arms the engine', () => {
 test('simulated clock is page-driven and sources never use wall-clock', () => {
   assert.doesNotMatch(actionsSource, /Date\.now|performance\.now|setTimeout|setInterval/);
   assert.doesNotMatch(demoSource, /Date\.now|performance\.now|setTimeout|setInterval/);
-  const pending = emit(armAndWarm(), ['arm_raised']);
+  const pending = emit(armAndWarm(), ['clap']);
   const jumped = update(pending, 1.5, []);
   assert.equal(jumped.mode, 'warming');
   assert.equal(last(jumped.log).outcome, 'cancelled');
@@ -140,7 +146,7 @@ test('DOM wiring: arm, tick, commit, cancel, off-frame, cooldown, disarm', () =>
   const demo = mountActionsDemo(document);
   const get = (id) => document.getElementById(id);
 
-  get('actions-arm-raised').click();
+  get('actions-clap').click();
   assert.equal(demo.getState().mode, 'disarmed');
   assert.match(get('actions-log').innerHTML, /ignored/);
   assert.match(get('actions-log').innerHTML, /disarmed/);
@@ -149,16 +155,16 @@ test('DOM wiring: arm, tick, commit, cancel, off-frame, cooldown, disarm', () =>
   assert.equal(demo.getState().mode, 'warming');
   assert.equal(get('actions-banner').hidden, false);
   assert.equal(get('actions-banner').textContent, 'AÇÕES ARMADAS');
-  get('actions-arm-raised').click();
+  get('actions-clap').click();
   assert.match(get('actions-log').innerHTML, /ignored/);
   assert.match(get('actions-log').innerHTML, /warming/);
 
   get('actions-tick-10').click();
   assert.equal(demo.getState().mode, 'armed');
-  get('actions-wave').click();
+  get('actions-arms-crossed').click();
   assert.match(get('actions-log').innerHTML, /unmapped/);
 
-  get('actions-arm-raised').click();
+  get('actions-clap').click();
   assert.equal(demo.getState().mode, 'pending');
   assert.equal(get('actions-cancel').disabled, false);
   get('actions-cancel').click();
@@ -166,7 +172,7 @@ test('DOM wiring: arm, tick, commit, cancel, off-frame, cooldown, disarm', () =>
   assert.match(get('actions-log').innerHTML, /cancelled/);
   assert.match(get('actions-log').innerHTML, /reason=user/);
 
-  get('actions-arm-raised').click();
+  get('actions-clap').click();
   get('actions-off-frame').click();
   assert.equal(demo.getState().offFrame, true);
   assert.equal(demo.getState().mode, 'armed');
@@ -174,13 +180,13 @@ test('DOM wiring: arm, tick, commit, cancel, off-frame, cooldown, disarm', () =>
   get('actions-off-frame').click();
   assert.equal(demo.getState().offFrame, false);
 
-  get('actions-arm-raised').click();
+  get('actions-clap').click();
   get('actions-tick-08').click();
   assert.equal(demo.getState().mode, 'cooldown');
   assert.equal(demo.getState().lastVisual, 'mark');
   assert.equal(get('actions-markers').textContent, '1,800');
   assert.match(get('actions-visual').textContent, /evento visual: mark/);
-  get('actions-arms-crossed').click();
+  get('actions-swipe-right').click();
   assert.match(get('actions-log').innerHTML, /cooldown/);
 
   get('actions-disarm').click();
@@ -190,19 +196,19 @@ test('DOM wiring: arm, tick, commit, cancel, off-frame, cooldown, disarm', () =>
 
 test('not_ready and degraded take precedence over mode as ignore reasons', () => {
   const warming = arm(createActionsState(), 0);
-  assert.equal(last(update(warming, 0, ['arm_raised'], null, 'ok').log).reason, 'not_ready');
-  assert.equal(last(update(warming, 0, ['arm_raised'], 'ready', 'degraded').log).reason, 'degraded');
-  assert.equal(last(emit(warming, ['arm_raised']).log).reason, 'warming');
+  assert.equal(last(update(warming, 0, ['clap'], null, 'ok').log).reason, 'not_ready');
+  assert.equal(last(update(warming, 0, ['clap'], 'ready', 'degraded').log).reason, 'degraded');
+  assert.equal(last(emit(warming, ['clap']).log).reason, 'warming');
 
   const disarmed = createActionsState();
-  assert.equal(last(update(disarmed, 0, ['arm_raised'], null, 'ok').log).reason, 'not_ready');
-  assert.equal(last(update(disarmed, 0, ['arm_raised'], 'ready', 'degraded').log).reason, 'degraded');
+  assert.equal(last(update(disarmed, 0, ['clap'], null, 'ok').log).reason, 'not_ready');
+  assert.equal(last(update(disarmed, 0, ['clap'], 'ready', 'degraded').log).reason, 'degraded');
 
-  const cooling = advance(emit(armAndWarm(), ['arm_raised']), ACTION_DEFAULTS.pending_seconds);
+  const cooling = advance(emit(armAndWarm(), ['clap']), ACTION_DEFAULTS.pending_seconds);
   assert.equal(cooling.mode, 'cooldown');
-  assert.equal(last(update(cooling, cooling.now, ['arm_raised'], null, 'ok').log).reason, 'not_ready');
-  assert.equal(last(update(cooling, cooling.now, ['arm_raised'], 'ready', 'degraded').log).reason, 'degraded');
-  assert.equal(last(emit(cooling, ['arm_raised']).log).reason, 'cooldown');
+  assert.equal(last(update(cooling, cooling.now, ['clap'], null, 'ok').log).reason, 'not_ready');
+  assert.equal(last(update(cooling, cooling.now, ['clap'], 'ready', 'degraded').log).reason, 'degraded');
+  assert.equal(last(emit(cooling, ['clap']).log).reason, 'cooldown');
 });
 
 test('gap while warming restarts warmup and does not skip to armed', () => {

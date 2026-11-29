@@ -10,9 +10,9 @@ from typing import Optional
 ACTIONS: tuple[str, ...] = ("mark", "toggle_freeze", "toggle_panel")
 DEFAULT_MAPPING: Mapping[str, str] = MappingProxyType(
     {
-        "arm_raised": "mark",
-        "arms_crossed": "toggle_freeze",
-        "arms_open": "toggle_panel",
+        "clap": "mark",
+        "wave": "toggle_freeze",
+        "swipe_right": "toggle_panel",
     }
 )
 
