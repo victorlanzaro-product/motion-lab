@@ -106,7 +106,7 @@ class ActionEngine:
         ):
             if self._pending is not None:
                 outcomes.append(self._cancel_pending(timestamp, "gap"))
-            if self._mode in {"armed", "pending", "cooldown"}:
+            if self._mode in {"warming", "armed", "pending", "cooldown"}:
                 self._mode = "warming"
                 self._pending = None
                 self._warming_until = timestamp + self.config.warmup_seconds

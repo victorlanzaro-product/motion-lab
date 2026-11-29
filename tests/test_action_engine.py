@@ -298,6 +298,34 @@ def test_user_disarm_uses_disarm_cancel_reason_and_user_status_reason():
     assert engine.status()["last_reason"] == "user"
 
 
+def test_gap_during_warming_restarts_warmup_before_gesture():
+    engine = ActionEngine()
+    engine.arm(10.0)
+
+    engine.update(timestamp=15.0, gestures=(), guidance_state="ready", stream="ok")
+    outcomes = engine.update(
+        timestamp=15.03,
+        gestures=("arm_raised",),
+        guidance_state="ready",
+        stream="ok",
+    )
+
+    assert engine.mode == "warming"
+    assert engine.status()["warming_until"] == 16.0
+    assert engine.status()["pending"] is None
+    assert outcomes[-1]["reason"] == "warming"
+
+
+def test_stale_arm_timeout_on_first_frame_disarms():
+    engine = ActionEngine()
+    engine.arm(10.0)
+
+    engine.update(timestamp=70.01, gestures=(), guidance_state="ready", stream="ok")
+
+    assert engine.mode == "disarmed"
+    assert engine.status()["last_reason"] == "timeout"
+
+
 @pytest.mark.parametrize("reason", ["timeout", "reconnect", "owner_left"])
 def test_non_user_disarm_preserves_cancellation_reason(reason):
     engine = _pending_engine()
