@@ -26,7 +26,7 @@ armazenado — apenas landmarks temporários, dados de treino e o modelo treinad
 | 14 | ML temporal v2, gravação de wave e inferência ao vivo | Implementado; gravações reais de wave e LOSO pendentes |
 | 19 | Calibração guiada (enquadramento + gesto por sinais locais) | ✅ pronto (checkpoint com câmera pendente) |
 
-## Setup
+## Instalação e setup
 
 Requer Python 3.10–3.12 (MediaPipe ainda não suporta 3.13+) e [uv](https://docs.astral.sh/uv/).
 
@@ -53,7 +53,7 @@ baixa arquivos; modelos e extras opcionais ausentes são informados com comandos
 de correção, sem serem tratados como erro. Use `python3` diretamente para
 executá-lo antes de `uv sync`.
 
-## Rodar
+## Como rodar
 
 ```bash
 # Sprint 01 — janela com a webcam ao vivo (q ou ESC para sair)
@@ -137,6 +137,13 @@ terminal/IDE in System Settings > Privacy & Security > Camera, then restart it.
 
 Libere em **Ajustes do Sistema › Privacidade e Segurança › Câmera** e reinicie o
 terminal — a permissão só passa a valer depois do restart do processo pai.
+
+## Uso e demos
+
+Os comandos anteriores incluem checagens simuladas e fluxos locais com câmera.
+Para iniciar o app web e abrir no navegador, rode `uv run python scripts/hello_web.py --open`.
+A webcam só abre quando a página conecta. `uv run python scripts/report.py --no-live`
+gera o relatório sem checagem ao vivo. Não há demo hospedada: o projeto roda localmente.
 
 ## Arquitetura
 
@@ -870,3 +877,7 @@ tests/
   **nunca** uma emoção ou estado mental inferido; ver "Decisões do Sprint 11"
   para o porquê disso ser regra, não estilo. `WebConfig.face_enabled` é
   `False` por padrão: ligar exige `--face` explícito.
+
+## Licença
+
+O código e a documentação estão sob a licença MIT, disponível em [LICENSE](LICENSE).
