@@ -26,7 +26,7 @@ armazenado — apenas landmarks temporários, dados de treino e o modelo treinad
 | 14 | ML temporal v2, gravação de wave e inferência ao vivo | Implementado; gravações reais de wave e LOSO pendentes |
 | 19 | Calibração guiada (enquadramento + gesto por sinais locais) | ✅ pronto (checkpoint com câmera pendente) |
 
-## Setup
+## Instalação e setup
 
 Requer Python 3.10–3.12 (MediaPipe ainda não suporta 3.13+) e [uv](https://docs.astral.sh/uv/).
 
@@ -53,7 +53,7 @@ baixa arquivos; modelos e extras opcionais ausentes são informados com comandos
 de correção, sem serem tratados como erro. Use `python3` diretamente para
 executá-lo antes de `uv sync`.
 
-## Rodar
+## Como rodar
 
 ```bash
 # Sprint 01 — janela com a webcam ao vivo (q ou ESC para sair)
@@ -138,6 +138,13 @@ terminal/IDE in System Settings > Privacy & Security > Camera, then restart it.
 Libere em **Ajustes do Sistema › Privacidade e Segurança › Câmera** e reinicie o
 terminal — a permissão só passa a valer depois do restart do processo pai.
 
+## Uso e demos
+
+Os comandos anteriores incluem checagens simuladas e fluxos locais com câmera.
+Para iniciar o app web e abrir no navegador, rode `uv run python scripts/hello_web.py --open`.
+A webcam só abre quando a página conecta. `uv run python scripts/report.py --no-live`
+gera o relatório sem checagem ao vivo. Não há demo hospedada: o projeto roda localmente.
+
 ## Arquitetura
 
 ```
@@ -173,7 +180,7 @@ Spec: `docs/sprints/19-calibracao.md`. Contrato compartilhado:
 mesmo arquivo, então backend e frontend não conseguem divergir em silêncio.
 
 1. **`guidance` é calculado no servidor** (`backend/web/guidance.py`) e viaja em
-   todo `frame`. O navegador não mede distância nem visibilidade — mesma regra
+   cada `frame`. O navegador não mede distância nem visibilidade — mesma regra
    do Sprint 05/15. Ele só escolhe o texto pt-BR e conduz as etapas.
 2. **Só sinais que já existiam**: pose detectada, as 6 juntas dos braços com
    visibilidade, `shoulder_width` e fps. Nenhum frame, rosto ou malha é gravado.
@@ -181,7 +188,7 @@ mesmo arquivo, então backend e frontend não conseguem divergir em silêncio.
    Ausência de corpo é `no_body`, nunca `idle`: não detectar alguém não é
    observar alguém parado.
 4. **Bordas cruas, espelhamento na tela.** `edges` vem em coordenadas da câmera
-   (como todo o payload). O frontend troca `left`/`right` ao exibir; o nome do
+   (como o payload completo). O frontend troca `left`/`right` ao exibir; o nome do
    braço não é trocado — "punho esquerdo" é o punho esquerdo da pessoa.
 5. **Estável é tempo, não frames.** `ready_seconds` usa `timestamp` e zera com
    lacuna > `max_gap`, como o `MotionTracker` (Sprint 04).
@@ -352,7 +359,7 @@ contador de piscadas por minuto). Cinco escolhas:
    Recalcular "sorriso" a partir dos 478 pontos da malha seria uma segunda
    fonte de verdade, pior, competindo com uma melhor que já existe — mesma
    lógica do Sprint 10 sobre `feature_importances_` não precisar de SHAP.
-2. **Nunca emoção, nunca estado mental.** Todo campo de `FaceSignals` é um
+2. **Nunca emoção, nunca estado mental.** Cada campo de `FaceSignals` é um
    sinal facial observável (sorriso *aparente*, abertura de boca, piscar,
    elevação de sobrancelha, orientação da cabeça) ou a variação temporal de
    um desses — nunca uma etiqueta como "feliz" ou "surpreso". Isso é regra
@@ -550,7 +557,7 @@ Dataset e treino também endureceram nesta leva: `DatasetWriter` agora rejeita
 existente, `session_id`/`label` vazios, `features`/`motion` de frames
 diferentes, e qualquer valor não-finito — em vez de escrever uma linha que só
 seria pega (ou não) rio abaixo. `train()` passou a exigir que toda classe
-apareça em pelo menos duas sessões distintas (não só o dataset como um todo):
+apareça em pelo menos duas sessões distintas (não só as sessões contidas no conjunto):
 sem isso, o split agrupado por `session_id` pode jogar 100% de uma classe pra
 um lado só, e a precision/recall/f1 dela no relatório não mede nada.
 `load_model`/`predict` validam o bundle (`model`/`columns`/`classes`
@@ -561,7 +568,7 @@ macro-F1 e acurácia balanceada ao lado da acurácia simples — importante porq
 `idle` tende a dominar uma sessão real (é a classe negativa, Sprint 07), e
 acurácia simples sozinha pode esconder um modelo que só acerta a maioria.
 
-### Decisões do Sprint 10: explicação é o que o modelo já sabe dizer, não um método novo
+### Decisões do Sprint 10: explicação é o que o modelo já sabe dizer, sem adicionar outra camada
 
 `scripts/report.py` fecha o roadmap: lê o `.joblib` do Sprint 08, amostra uma
 sessão ao vivo (opcional) e funde os dois num HTML autocontido. Tensão real
@@ -574,7 +581,7 @@ quando a câmera está disponível.
 
 1. **Explicabilidade é o que o Random Forest já expõe, não SHAP nem LIME.**
    `feature_importances_` do próprio modelo já diz "decido principalmente por
-   `wrist_distance` e `left_wrist_height`" — inventar um método de explicação
+   `wrist_distance` e `left_wrist_height`" — criar outra explicação
    por cima seria uma segunda fonte de verdade competindo com a primeira, sem
    necessidade real neste tamanho de modelo.
 2. **Concordância regra × ML reusa o mesmo threshold da regra, não um novo.**
@@ -701,12 +708,12 @@ baixo, num evento nomeado que sai uma vez, não a cada frame. Três escolhas:
 3. **`reset()` existe pra sobreviver ao modo ocioso.** `PipelineRunner` para de
    chamar `update()` quando ninguém está olhando, mas o relógio do processo
    continua andando; sem resetar o estado, um braço meio-levantado antes de
-   todo mundo sair apareceria como "levantado há vários minutos" no primeiro
+   a equipe inteira sair apareceria como "levantado há vários minutos" no primeiro
    frame de volta. `tests/test_gestures.py` documenta esse bug lado a lado com
    a correção (`test_without_reset_...` / `test_reset_prevents_...`).
 
 Seis gestos na V1 — `arm_raised` e `wave` por lado, mais as posturas de duas
-mãos `arms_crossed` e `arms_open` — todos só no payload do WebSocket
+mãos `arms_crossed` e `arms_open` — esses eventos também saem no payload do WebSocket
 (`backend/web/payload.py`): o HUD mostra "gesto detectado" ao vivo, nada é
 persistido em `data/events/`. O roadmap final (Sprints 09-10) foi por outro
 caminho — sinal de ML ao vivo e relatório de métricas — em vez de um Event
@@ -726,7 +733,7 @@ servido pelo FastAPI já é o app inteiro. Quatro escolhas carregam o resto:
 2. **A câmera abre no primeiro cliente e fecha depois do último.** Não no boot
    do servidor. O LED aceso é um contrato de privacidade: só acende com alguém
    de fato olhando. `PipelineRunner` roda o loop numa thread (câmera e MediaPipe
-   bloqueiam, e bloquear o event loop do asyncio travaria todo WebSocket junto)
+   bloqueiam, e bloquear o event loop do asyncio travaria cada WebSocket)
    e cada aba é um `Subscriber` com uma única vaga — se o navegador não
    acompanha, o frame velho é descartado, nunca vira fila. Ver
    `backend/web/pipeline.py`.
@@ -782,7 +789,7 @@ Três armadilhas que o código resolve explicitamente:
 
 1. **Coordenada normalizada é espremida.** `x` é dividido por largura, `y` por altura.
    Num frame 16:9 um braço a 45° reais mede ~60° se você calcular direto de x/y.
-   `PoseSnapshot.aspect` carrega a razão e todo cálculo desfaz a distorção.
+   `PoseSnapshot.aspect` carrega a razão e cada cálculo desfaz a distorção.
 2. **Distância crua não serve pra ML.** "Punhos a 0.28" significa coisas diferentes perto
    e longe da câmera. Tudo é dividido pela **largura dos ombros** → a feature vira a mesma
    você a 1 m ou a 3 m. `shoulder_width` fica fora de `FEATURE_NAMES` de propósito: é a
@@ -807,7 +814,7 @@ então um frame lento atrasa o loop em vez de descartar resultado em silêncio.
 
 `CameraEngine.read()` devolve a imagem **crua** do sensor. O espelhamento (selfie view)
 é aplicado só na hora de desenhar, via `mirror()`. Espelhar antes da pose inverteria
-esquerda/direita e corromperia silenciosamente todo label de landmark daí para frente.
+esquerda/direita e corromperia silenciosamente cada label de landmark daí para frente.
 
 ## Estrutura
 
@@ -864,9 +871,13 @@ tests/
   478 pontos é persistido em disco ou em `data/` — o `FaceSnapshot` vive só na
   memória do laço de captura, pelo tempo de um frame. Só os *sinais* (números
   como `smile: 0.7`) trafegam pelo WebSocket; o dataset de treino do Sprint 07
-  não grava nenhuma coluna facial ainda. Todo campo é um sinal facial
+  não grava nenhuma coluna facial ainda. Cada campo é um sinal facial
   observável — sorriso aparente, abertura de boca, piscar, elevação de
   sobrancelha, orientação da cabeça, e a variação temporal de cada um —
   **nunca** uma emoção ou estado mental inferido; ver "Decisões do Sprint 11"
   para o porquê disso ser regra, não estilo. `WebConfig.face_enabled` é
   `False` por padrão: ligar exige `--face` explícito.
+
+## Licença
+
+O código e a documentação estão sob a licença MIT, disponível em [LICENSE](LICENSE).
